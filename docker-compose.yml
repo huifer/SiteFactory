@@ -1,0 +1,30 @@
+sitefactory:
+  build: .
+  command: serve
+  environment:
+    SITEFACTORY_ROOT: /app
+    SITEFACTORY_DB_PATH: /app/data/sitefactory.db
+    SITEFACTORY_RULES_DIR: /app/backend/rules
+    SITEFACTORY_WORK_DIR: /app/workspaces
+    SITEFACTORY_EXPORT_DIR: /app/exports
+    SITEFACTORY_PI_ENABLED: "false"
+    SITEFACTORY_CORS_ORIGIN: http://localhost:5173
+  volumes:
+    - ./data:/app/data
+    - ./exports:/app/exports
+    - ./workspaces:/app/workspaces
+  ports:
+    - "8080:8080"
+
+web:
+  build: ./web
+  command: npm run dev -- --host 0.0.0.0
+  environment:
+    VITE_API_BASE: http://localhost:8080
+  volumes:
+    - ./web:/app
+    - /app/node_modules
+  ports:
+    - "5173:5173"
+  depends_on:
+    - sitefactory

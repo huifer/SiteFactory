@@ -1,0 +1,44 @@
+# Rules — hard-gates.yaml
+# 硬性门槛：任何一条 FAIL 直接 BLOCK 上站，优先于分数
+version: 1
+gates:
+  - id: has_product
+    dimension: site
+    label: 有明确产品/用户需求
+    severity: BLOCK          # BLOCK=阻止上站  WARN=仅警告
+    evaluator: product_attached   # 项目必须已关联产品
+  - id: has_business_model
+    dimension: site
+    label: 有可行商业模式
+    severity: BLOCK
+    evaluator: business_model_set  # 产品必须声明商业模式
+  - id: domain_controlled
+    dimension: domain
+    label: 域名已注册且自有可控
+    severity: BLOCK
+    evaluator: domain_owned       # status=owned 且 registered=true
+  - id: no_trademark_risk
+    dimension: domain
+    label: 无重大商标冲突
+    severity: BLOCK
+    evaluator: no_trademark_flag  # 域名无 trademark_risk 标记
+  - id: no_spam_history
+    dimension: domain
+    label: 无历史垃圾站风险
+    severity: WARN
+    evaluator: history_not_spam   # 历史清洁度 >= 35
+  - id: no_spelling_ambiguity
+    dimension: domain
+    label: 无严重拼写歧义
+    severity: WARN
+    evaluator: spell_ok           # 拼写分 >= 30
+  - id: market_language_match
+    dimension: domain
+    label: 域名与目标市场/语言匹配
+    severity: WARN
+    evaluator: market_match       # 域名预期市场包含项目市场或为 Global
+  - id: keyword_data_present
+    dimension: site
+    label: 关键词数据存在（不允许 AI 编造）
+    severity: BLOCK
+    evaluator: keywords_verified  # 产品存在 VERIFIED/ESTIMATED 的搜索量证据

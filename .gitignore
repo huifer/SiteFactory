@@ -1,0 +1,27 @@
+.env
+.env.*
+!.env.example
+
+# local/generated
+/data/
+/backups/
+/workspaces/
+/exports/*
+!/exports/.gitkeep
+/bin/
+*.db
+*.db-shm
+*.db-wal
+
+# dependencies/build
+web/node_modules/
+web/dist/
+*.test
+*.out
+.DS_Store
+
+# credentials and local machine files
+credentials.json
+service-account*.json
+*.pem
+*.key

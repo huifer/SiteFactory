@@ -1,0 +1,96 @@
+# Rules — site.yaml
+# Site Score：上站条件评分权重与指标
+version: 1
+weights:
+  market_validation: 20      # 产品与市场验证
+  keyword_opportunity: 20    # 关键词及搜索意图
+  content_architecture: 15   # 网站内容规划
+  monetization: 15           # 变现路径
+  differentiation: 10        # 网站差异化
+  technical_feasibility: 10  # 技术实现可行性
+  operational: 10            # 运营可持续性
+metrics:
+  market_validation:
+    - id: validation_score  # 0-100：需求证据强度
+      label: 市场验证分
+      weight: 20
+      bands:
+        - {min: 85, score: 100}
+        - {min: 70, score: 85}
+        - {min: 50, score: 65}
+        - {min: 30, score: 40}
+        - {min: 0, score: 10}
+  keyword_opportunity:
+    - id: keyword_coverage  # 初始关键词数量
+      label: 初始关键词数
+      weight: 12
+      bands:
+        - {min: 100, score: 100}
+        - {min: 50, score: 85}
+        - {min: 25, score: 70}
+        - {min: 10, score: 50}
+        - {min: 0, score: 15}
+    - id: intent_clarity    # 0-100：搜索意图清晰度
+      label: 搜索意图清晰度
+      weight: 8
+      bands:
+        - {min: 85, score: 100}
+        - {min: 70, score: 85}
+        - {min: 50, score: 65}
+        - {min: 30, score: 40}
+        - {min: 0, score: 10}
+  content_architecture:
+    - id: launch_page_count  # 上站首批页面数
+      label: 首批页面数
+      weight: 15
+      bands:
+        - {min: 30, score: 100}
+        - {min: 20, score: 85}
+        - {min: 12, score: 70}
+        - {min: 6, score: 50}
+        - {min: 0, score: 15}
+  monetization:
+    - id: monetization_score # 0-100：变现路径清晰程度
+      label: 变现清晰度
+      weight: 15
+      bands:
+        - {min: 85, score: 100}
+        - {min: 70, score: 85}
+        - {min: 50, score: 65}
+        - {min: 30, score: 40}
+        - {min: 0, score: 10}
+  differentiation:
+    - id: differentiation_score # 0-100
+      label: 差异化分
+      weight: 10
+      bands:
+        - {min: 85, score: 100}
+        - {min: 70, score: 85}
+        - {min: 50, score: 65}
+        - {min: 30, score: 40}
+        - {min: 0, score: 10}
+  technical_feasibility:
+    - id: tech_score         # 0-100：技术栈可行性（Astro/CF Pages 等）
+      label: 技术可行性分
+      weight: 10
+      bands:
+        - {min: 85, score: 100}
+        - {min: 70, score: 85}
+        - {min: 50, score: 65}
+        - {min: 30, score: 40}
+        - {min: 0, score: 10}
+  operational:
+    - id: operational_score  # 0-100：内容/链接/运营可持续
+      label: 运营可持续分
+      weight: 10
+      bands:
+        - {min: 85, score: 100}
+        - {min: 70, score: 85}
+        - {min: 50, score: 65}
+        - {min: 30, score: 40}
+        - {min: 0, score: 10}
+verdicts:
+  - {min: 85, label: "可上线", color: green}
+  - {min: 75, label: "基本可上线", color: green}
+  - {min: 60, label: "需补充", color: yellow}
+  - {min: 0, label: "不具备上站条件", color: red}

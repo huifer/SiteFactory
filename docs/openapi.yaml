@@ -1,0 +1,78 @@
+# SiteFactory API
+
+This file is generated from `sitefactory openapi` and documents the public local API.
+
+```yaml
+openapi: 3.0.3
+info:
+  title: SiteFactory API
+  version: 0.2.0
+servers:
+  - url: http://localhost:8080
+paths:
+  /healthz:
+    get:
+      responses:
+        '200': {description: OK}
+  /api/v1/provider-status:
+    get:
+      responses:
+        '200': {description: Provider statuses}
+  /api/v1/projects:
+    get:
+      responses:
+        '200': {description: Projects}
+    post:
+      responses:
+        '201': {description: Created}
+  /api/v1/projects/{id}/transition:
+    post:
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+      responses:
+        '200': {description: Transition recorded}
+        '409': {description: Invalid transition}
+  /api/v1/projects/{id}/metrics:
+    post:
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+      responses:
+        '201': {description: Metrics stored}
+  /api/v1/projects/{id}/lifecycle:
+    get:
+      responses:
+        '200': {description: Lifecycle state and review nodes}
+  /api/v1/domains/import:
+    post:
+      responses:
+        '201': {description: Domains imported}
+  /api/v1/domains/{domain}/lookup:
+    post:
+      responses:
+        '200': {description: Lookup result}
+        '424': {description: Provider not configured}
+  /api/v1/research/keywords:
+    post:
+      responses:
+        '200': {description: Keyword provider result}
+        '424': {description: Provider not configured}
+  /api/v1/score/{kind}:
+    post:
+      parameters:
+        - {name: kind, in: path, required: true, schema: {type: string, enum: [product, domain, site]}}
+      responses:
+        '200': {description: Deterministic score}
+  /api/v1/gates:
+    post:
+      responses:
+        '200': {description: Gate decision}
+  /api/v1/tasks:
+    get:
+      responses:
+        '200': {description: Agent tasks}
+  /api/v1/tasks/{id}/run:
+    post:
+      responses:
+        '202': {description: Pi task accepted}
+        '424': {description: Pi unavailable}
+```

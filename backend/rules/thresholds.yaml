@@ -1,0 +1,10 @@
+# Rules — thresholds.yaml
+# 全局阈值与生命周期复核节点
+version: 1
+evidence_max_age_days: 180      # 超过 180 天的证据标记 STALE
+launch_review_nodes_days: [30, 60, 90, 180]  # 上线后复核节点（天）
+gsc_min_impressions_60d: 500    # 60 天最少曝光
+min_monthly_visits_kill: 50     # 180 天月访问低于此值 → 建议停止投入
+agent:
+  pi_rpc_bin: "pi"              # pi 可执行文件
+  pi_rpc_args: "--mode rpc --no-session"

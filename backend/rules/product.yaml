@@ -1,0 +1,129 @@
+# Rules — product.yaml
+# Product Score 权重与分级阈值（确定性引擎读取，改这里即改全部评分）
+version: 1
+weights:
+  search_demand: 20          # 搜索需求：搜索量/趋势/关键词覆盖
+  commercial_value: 20       # 商业价值：CPC/佣金/客单价/转化
+  competition: 15            # 竞争难度：难度越低得分越高（方向已反转）
+  feasibility: 15            # 产品可行性：供给/MVP/开发难度
+  content_scalability: 10    # 内容扩展性
+  market_potential: 10       # 市场空间
+  revenue_feasibility: 10    # 收益可行性
+metrics:
+  search_demand:
+    - id: search_volume
+      label: 月搜索量 (US)
+      weight: 12
+      bands:
+        - {min: 50000, score: 100}
+        - {min: 20000, score: 85}
+        - {min: 8000, score: 70}
+        - {min: 3000, score: 55}
+        - {min: 800, score: 40}
+        - {min: 0, score: 15}
+    - id: trend_direction
+      label: 趋势方向
+      weight: 8
+      bands:
+        - {equal: "rising", score: 100}
+        - {equal: "stable", score: 75}
+        - {equal: "unknown", score: 40}
+        - {equal: "declining", score: 15}
+  commercial_value:
+    - id: cpc
+      label: 关键词 CPC (USD)
+      weight: 8
+      bands:
+        - {min: 3.0, score: 100}
+        - {min: 1.5, score: 85}
+        - {min: 0.8, score: 70}
+        - {min: 0.3, score: 50}
+        - {min: 0, score: 25}
+    - id: affiliate_commission_pct
+      label: 佣金比例 (%)
+      weight: 8
+      bands:
+        - {min: 10, score: 100}
+        - {min: 6, score: 80}
+        - {min: 3, score: 60}
+        - {min: 0.1, score: 35}
+    - id: product_price
+      label: 客单价 (USD)
+      weight: 4
+      bands:
+        - {min: 300, score: 100}
+        - {min: 100, score: 80}
+        - {min: 30, score: 60}
+        - {min: 0, score: 30}
+  competition:
+    - id: keyword_difficulty
+      label: 关键词难度 KD (0-100，越低越好)
+      weight: 9
+      bands:
+        - {max: 15, score: 100}
+        - {max: 25, score: 85}
+        - {max: 40, score: 65}
+        - {max: 60, score: 40}
+        - {min: 0, score: 15}
+    - id: serp_big_brands
+      label: SERP 大品牌占比 (%)
+      weight: 6
+      bands:
+        - {max: 20, score: 100}
+        - {max: 40, score: 80}
+        - {max: 60, score: 55}
+        - {max: 80, score: 30}
+        - {min: 0, score: 10}
+  feasibility:
+    - id: supply_availability    # 供给/联盟能否拿到产品
+      label: 供给可用性 0-10
+      weight: 7
+      bands:
+        - {min: 9, score: 100}
+        - {min: 7, score: 80}
+        - {min: 4, score: 55}
+        - {min: 0, score: 20}
+    - id: mvp_effort_days        # MVP 开发工作量（天，越少越好）
+      label: MVP 工作量 (人天)
+      weight: 8
+      bands:
+        - {max: 3, score: 100}
+        - {max: 7, score: 85}
+        - {max: 15, score: 65}
+        - {max: 30, score: 40}
+        - {min: 0, score: 10}
+  content_scalability:
+    - id: content_pages_estimate
+      label: 可持续内容页数 (估算)
+      weight: 10
+      bands:
+        - {min: 200, score: 100}
+        - {min: 100, score: 85}
+        - {min: 50, score: 70}
+        - {min: 20, score: 50}
+        - {min: 0, score: 20}
+  market_potential:
+    - id: market_countries       # 可拓展国家/语言数
+      label: 可拓展市场数
+      weight: 10
+      bands:
+        - {min: 5, score: 100}
+        - {min: 3, score: 80}
+        - {min: 2, score: 60}
+        - {min: 0, score: 30}
+  revenue_feasibility:
+    - id: payback_months         # 回本周期（月，越短越好）
+      label: 回本周期 (月)
+      weight: 10
+      bands:
+        - {max: 3, score: 100}
+        - {max: 6, score: 85}
+        - {max: 12, score: 65}
+        - {max: 24, score: 40}
+        - {min: 0, score: 10}
+verdicts:
+  - {min: 85, label: "强烈推荐", color: green}
+  - {min: 75, label: "推荐进入开发", color: green}
+  - {min: 65, label: "观察或补充研究", color: yellow}
+  - {min: 50, label: "暂缓", color: orange}
+  - {min: 0, label: "淘汰", color: red}

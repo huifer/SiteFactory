@@ -1,0 +1,13 @@
+# Rules — matching.yaml
+# 产品 × 域名匹配算法权重
+version: 1
+weights:
+  relevance: 0.35        # R 产品相关性
+  brandability: 0.20     # B 品牌延展性
+  market: 0.20           # M 市场匹配度
+  seo: 0.15              # S SEO 主题适配性
+  business: 0.10         # E 商业模式适配性
+final_score:
+  product_weight: 0.40   # FinalScore = P*0.4 + D*0.25 + S*0.35
+  domain_weight: 0.25
+  site_weight: 0.35

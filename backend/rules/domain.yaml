@@ -1,0 +1,87 @@
+# Rules — domain.yaml
+# Domain Score：域名 × 产品 适配评分权重与指标
+version: 1
+weights:
+  relevance: 25            # 产品相关性：域名与网站定位匹配
+  brandability: 15         # 品牌可塑性：记忆/传播
+  pronounceability: 10     # 拼写与发音
+  seo_suitability: 15      # SEO 主题适配
+  extensibility: 15        # 商业延展性：能否扩展更多产品
+  tld_fit: 10              # TLD 适配性
+  history_risk: 10         # 历史风险：风险越高得分越低
+metrics:
+  relevance:
+    - id: semantic_fit     # AI 判断：域名语义与产品相关度 0-100
+      label: 语义相关度
+      weight: 25
+      bands:
+        - {min: 85, score: 100}
+        - {min: 70, score: 85}
+        - {min: 50, score: 65}
+        - {min: 30, score: 40}
+        - {min: 0, score: 10}
+  brandability:
+    - id: brand_score      # 0-100：长度、可读性、独特性
+      label: 品牌分
+      weight: 15
+      bands:
+        - {min: 85, score: 100}
+        - {min: 70, score: 85}
+        - {min: 50, score: 65}
+        - {min: 30, score: 40}
+        - {min: 0, score: 10}
+  pronounceability:
+    - id: spell_score      # 0-100：拼写/发音难度
+      label: 拼写发音分
+      weight: 10
+      bands:
+        - {min: 85, score: 100}
+        - {min: 70, score: 85}
+        - {min: 50, score: 65}
+        - {min: 30, score: 40}
+        - {min: 0, score: 10}
+  seo_suitability:
+    - id: seo_topic_fit    # 0-100：能否建立主题集群
+      label: SEO 主题适配分
+      weight: 15
+      bands:
+        - {min: 85, score: 100}
+        - {min: 70, score: 85}
+        - {min: 50, score: 65}
+        - {min: 30, score: 40}
+        - {min: 0, score: 10}
+  extensibility:
+    - id: extensibility_score   # 0-100：品类延展空间
+      label: 品类延展分
+      weight: 15
+      bands:
+        - {min: 85, score: 100}
+        - {min: 70, score: 85}
+        - {min: 50, score: 65}
+        - {min: 30, score: 40}
+        - {min: 0, score: 10}
+  tld_fit:
+    - id: tld_score        # 0-100：.com=100 .io=85 .de=80 .cc=55 其他=40
+      label: TLD 适配分
+      weight: 10
+      bands:
+        - {min: 90, score: 100}
+        - {min: 75, score: 85}
+        - {min: 60, score: 65}
+        - {min: 45, score: 40}
+        - {min: 0, score: 10}
+  history_risk:
+    - id: history_clean    # 0-100：100=干净无历史，越低风险越高
+      label: 历史清洁度
+      weight: 10
+      bands:
+        - {min: 90, score: 100}
+        - {min: 75, score: 85}
+        - {min: 55, score: 65}
+        - {min: 35, score: 40}
+        - {min: 0, score: 10}
+verdicts:
+  - {min: 85, label: "非常匹配", color: green}
+  - {min: 75, label: "适合", color: green}
+  - {min: 60, label: "勉强可用", color: yellow}
+  - {min: 0, label: "不建议", color: red}
