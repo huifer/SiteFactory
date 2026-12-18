@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom'
+import { Routes, Route, Navigate, Outlet } from 'react-router-dom'
 import { LayoutDashboard, Package, Globe, GitCompare, ClipboardCheck, Bot, Settings } from 'lucide-react'
 import Sidebar from './components/Sidebar'
 import Header from './components/Header'
@@ -45,20 +45,18 @@ function Layout() {
 
 function App() {
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<Layout />}>
-          <Route index element={<Dashboard />} />
-          <Route path="products" element={<Products />} />
-          <Route path="domains" element={<Domains />} />
-          <Route path="matching" element={<Matching />} />
-          <Route path="evaluation" element={<Evaluation />} />
-          <Route path="ai-workspace" element={<AIWorkspace />} />
-          <Route path="settings" element={<SettingsPage />} />
-        </Route>
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </BrowserRouter>
+    <Routes>
+      <Route path="/" element={<Layout />}>
+        <Route index element={<Dashboard />} />
+        <Route path="products" element={<Products />} />
+        <Route path="domains" element={<Domains />} />
+        <Route path="matching" element={<Matching />} />
+        <Route path="evaluation" element={<Evaluation />} />
+        <Route path="ai-workspace" element={<AIWorkspace />} />
+        <Route path="settings" element={<SettingsPage />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   )
 }
 

@@ -2,7 +2,7 @@
   "directory": "docs/showcase/tasks/1",
   "tasks": [
     {
-      "id": 25,
+      "id": 1,
       "project_id": 1,
       "kind": "build",
       "agent": "pi",
@@ -11,11 +11,11 @@
       "status": "pending",
       "result": "",
       "skill": "sf-build",
-      "created_at": "2026-12-18T10:16:39Z",
-      "updated_at": "2026-12-18T10:16:39Z"
+      "created_at": "2026-12-18T13:06:45Z",
+      "updated_at": "2026-12-18T13:06:45Z"
     },
     {
-      "id": 26,
+      "id": 2,
       "project_id": 1,
       "kind": "build",
       "agent": "pi",
@@ -24,11 +24,11 @@
       "status": "pending",
       "result": "",
       "skill": "sf-build",
-      "created_at": "2026-12-18T10:16:39Z",
-      "updated_at": "2026-12-18T10:16:39Z"
+      "created_at": "2026-12-18T13:06:45Z",
+      "updated_at": "2026-12-18T13:06:45Z"
     },
     {
-      "id": 27,
+      "id": 3,
       "project_id": 1,
       "kind": "build",
       "agent": "pi",
@@ -37,11 +37,11 @@
       "status": "pending",
       "result": "",
       "skill": "sf-build",
-      "created_at": "2026-12-18T10:16:39Z",
-      "updated_at": "2026-12-18T10:16:39Z"
+      "created_at": "2026-12-18T13:06:45Z",
+      "updated_at": "2026-12-18T13:06:45Z"
     },
     {
-      "id": 28,
+      "id": 4,
       "project_id": 1,
       "kind": "build",
       "agent": "pi",
@@ -50,11 +50,11 @@
       "status": "pending",
       "result": "",
       "skill": "sf-build",
-      "created_at": "2026-12-18T10:16:39Z",
-      "updated_at": "2026-12-18T10:16:39Z"
+      "created_at": "2026-12-18T13:06:45Z",
+      "updated_at": "2026-12-18T13:06:45Z"
     },
     {
-      "id": 29,
+      "id": 5,
       "project_id": 1,
       "kind": "build",
       "agent": "pi",
@@ -63,11 +63,11 @@
       "status": "pending",
       "result": "",
       "skill": "sf-build",
-      "created_at": "2026-12-18T10:16:39Z",
-      "updated_at": "2026-12-18T10:16:39Z"
+      "created_at": "2026-12-18T13:06:45Z",
+      "updated_at": "2026-12-18T13:06:45Z"
     },
     {
-      "id": 30,
+      "id": 6,
       "project_id": 1,
       "kind": "build",
       "agent": "pi",
@@ -76,11 +76,11 @@
       "status": "pending",
       "result": "",
       "skill": "sf-build",
-      "created_at": "2026-12-18T10:16:39Z",
-      "updated_at": "2026-12-18T10:16:39Z"
+      "created_at": "2026-12-18T13:06:45Z",
+      "updated_at": "2026-12-18T13:06:45Z"
     },
     {
-      "id": 31,
+      "id": 7,
       "project_id": 1,
       "kind": "build",
       "agent": "pi",
@@ -89,11 +89,11 @@
       "status": "pending",
       "result": "",
       "skill": "sf-build",
-      "created_at": "2026-12-18T10:16:39Z",
-      "updated_at": "2026-12-18T10:16:39Z"
+      "created_at": "2026-12-18T13:06:45Z",
+      "updated_at": "2026-12-18T13:06:45Z"
     },
     {
-      "id": 32,
+      "id": 8,
       "project_id": 1,
       "kind": "build",
       "agent": "pi",
@@ -102,11 +102,11 @@
       "status": "pending",
       "result": "",
       "skill": "sf-build",
-      "created_at": "2026-12-18T10:16:39Z",
-      "updated_at": "2026-12-18T10:16:39Z"
+      "created_at": "2026-12-18T13:06:45Z",
+      "updated_at": "2026-12-18T13:06:45Z"
     },
     {
-      "id": 33,
+      "id": 9,
       "project_id": 1,
       "kind": "build",
       "agent": "pi",
@@ -115,11 +115,11 @@
       "status": "pending",
       "result": "",
       "skill": "sf-build",
-      "created_at": "2026-12-18T10:16:39Z",
-      "updated_at": "2026-12-18T10:16:39Z"
+      "created_at": "2026-12-18T13:06:45Z",
+      "updated_at": "2026-12-18T13:06:45Z"
     },
     {
-      "id": 34,
+      "id": 10,
       "project_id": 1,
       "kind": "build",
       "agent": "pi",
@@ -128,11 +128,11 @@
       "status": "pending",
       "result": "",
       "skill": "sf-build",
-      "created_at": "2026-12-18T10:16:39Z",
-      "updated_at": "2026-12-18T10:16:39Z"
+      "created_at": "2026-12-18T13:06:45Z",
+      "updated_at": "2026-12-18T13:06:45Z"
     },
     {
-      "id": 35,
+      "id": 11,
       "project_id": 1,
       "kind": "build",
       "agent": "pi",
@@ -141,11 +141,11 @@
       "status": "pending",
       "result": "",
       "skill": "sf-build",
-      "created_at": "2026-12-18T10:16:39Z",
-      "updated_at": "2026-12-18T10:16:39Z"
+      "created_at": "2026-12-18T13:06:45Z",
+      "updated_at": "2026-12-18T13:06:45Z"
     },
     {
-      "id": 36,
+      "id": 12,
       "project_id": 1,
       "kind": "build",
       "agent": "pi",
@@ -154,8 +154,8 @@
       "status": "pending",
       "result": "",
       "skill": "sf-build",
-      "created_at": "2026-12-18T10:16:39Z",
-      "updated_at": "2026-12-18T10:16:39Z"
+      "created_at": "2026-12-18T13:06:45Z",
+      "updated_at": "2026-12-18T13:06:45Z"
     }
   ]
 }

@@ -1,2 +1,4 @@
 keyword,intent,source,verification,confidence
 automatic cat litter box,commercial,manual,MISSING,0
+self cleaning litter box,commercial,manual,MISSING,0
+best automatic litter box,commercial,manual,MISSING,0
