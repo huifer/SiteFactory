@@ -1,0 +1,21 @@
+{
+  "domain": "everclaw.com",
+  "domain_id": 1,
+  "est_dev_days": 7,
+  "final_score": 90.5,
+  "generated_at": "2026-12-18T10:16:30Z",
+  "mvp_pages": 30,
+  "product": "Automatic Cat Litter Box",
+  "product_id": 1,
+  "project_id": 1,
+  "project_name": "Everclaw Pet Reviews",
+  "rules_version": "rules-v1-b8f0c3f5",
+  "tech_stack": {
+    "content_source": "Git",
+    "framework": "Astro",
+    "hosting": "Cloudflare Pages",
+    "images": "R2",
+    "search": "Pagefind",
+    "ssg": true
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "collections": [
+    "reviews",
+    "guides",
+    "deals"
+  ],
+  "routes": [
+    {
+      "path": "/",
+      "priority": 1,
+      "type": "home"
+    },
+    {
+      "path": "/reviews/",
+      "priority": 1,
+      "type": "category"
+    },
+    {
+      "path": "/reviews/best-[category]/",
+      "priority": 1,
+      "template": "best-list",
+      "type": "list"
+    },
+    {
+      "path": "/reviews/[product-slug]/",
+      "priority": 1,
+      "template": "review-detail",
+      "type": "review"
+    },
+    {
+      "path": "/compare/[a]-vs-[b]/",
+      "priority": 2,
+      "type": "compare"
+    },
+    {
+      "path": "/guides/",
+      "priority": 2,
+      "type": "category"
+    },
+    {
+      "path": "/guides/[slug]/",
+      "priority": 2,
+      "type": "guide"
+    },
+    {
+      "path": "/deals/",
+      "priority": 2,
+      "type": "deals"
+    },
+    {
+      "path": "/about/",
+      "priority": 3,
+      "type": "static"
+    }
+  ]
+}

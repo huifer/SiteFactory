@@ -1,0 +1,11 @@
+# Task 006: keyword-map.csv
+
+## Agent
+pi
+
+## Instructions
+Read and implement the plan artifact: `docs/showcase/everclaw-plan/keyword-map.csv`.
+
+## Acceptance
+- [ ] Run `go test ./...`
+- [ ] Run `npm run build`

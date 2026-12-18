@@ -1,0 +1,11 @@
+# Task 004: content-plan.csv
+
+## Agent
+pi
+
+## Instructions
+Read and implement the plan artifact: `docs/showcase/everclaw-plan/content-plan.csv`.
+
+## Acceptance
+- [ ] Run `go test ./...`
+- [ ] Run `npm run build`

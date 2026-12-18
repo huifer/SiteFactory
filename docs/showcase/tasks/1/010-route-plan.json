@@ -1,0 +1,11 @@
+# Task 010: route-plan.json
+
+## Agent
+pi
+
+## Instructions
+Read and implement the plan artifact: `docs/showcase/everclaw-plan/route-plan.json`.
+
+## Acceptance
+- [ ] Run `go test ./...`
+- [ ] Run `npm run build`

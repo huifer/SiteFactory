@@ -1,0 +1,4 @@
+type,slug,title,target_keyword,intent,priority,est_words,assigned_to
+best,best-automatic-cat-litter-box,Best Automatic Cat Litter Box,best Automatic Cat Litter Box,commercial,1,3000,pi+human
+review,automatic-cat-litter-box-review,Automatic Cat Litter Box Review,Automatic Cat Litter Box,commercial,1,2500,pi+human
+guide,how-to-choose-automatic-cat-litter-box,How to Choose Automatic Cat Litter Box,how to choose Automatic Cat Litter Box,informational,2,2000,pi

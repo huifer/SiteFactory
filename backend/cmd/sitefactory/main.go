@@ -245,21 +245,11 @@ func runEval(set *rules.Set, st *store.Store, args []string) error {
 	if domain == nil {
 		return fmt.Errorf("domain not found")
 	}
-	in := inputFromEvidence(st, "product", productID)
-	in.SemanticFit = ptr(75)
-	in.BrandScore = ptr(75)
-	in.SpellScore = ptr(75)
-	in.SeoTopicFit = ptr(70)
-	in.ExtensibilityScore = ptr(70)
-	in.TLDScore = tldScore(domain.TLD)
-	in.HistoryClean = historyScore(domain.HistoryStatus)
-	pScore := scoring.Score(&set.Product, in)
-	dScore := scoring.Score(&set.Domain, in)
-	sScore := scoring.Score(&set.Site, in)
-	final := scoring.FinalScore(pScore.Score, dScore.Score, sScore.Score, &set.Matching)
-	hasKW := len(pScore.Missing) == 0
-	gates := scoring.RunGates(set.Gates.Gates, scoring.GateInput{HasProduct: true, BusinessModel: product.BusinessModel, DomainOwnership: domain.Ownership, DomainRegistered: domain.Registered != 0, TrademarkRisk: domain.TrademarkRisk != 0, HistoryStatus: domain.HistoryStatus, SpellScore: in.SpellScore, ExpectedMarket: domain.ExpectedMarket, ProjectMarket: project.Market, HasVerifiedKW: hasKW})
-	decision, reasons := scoring.Decide(gates)
+	summary := computeScores(st, set, project, product, domain)
+	pScore, dScore, sScore := summary.product, summary.domain, summary.site
+	final := summary.final
+	gates := summary.gates
+	decision, reasons := summary.decision, summary.reasons
 	detail := map[string]any{"product": pScore, "domain": dScore, "site": sScore, "gates": gates, "reasons": reasons, "decision": decision}
 	b, _ := json.Marshal(detail)
 	e := &store.Evaluation{ProjectID: pid, ProductID: productID, DomainID: domainID, RulesVersion: set.Version(), ProductScore: pScore.Score, DomainScore: dScore.Score, SiteScore: sScore.Score, FinalScore: final, Detail: string(b), Verdict: decision}
@@ -335,9 +325,81 @@ func inputFromEvidence(st *store.Store, subject string, id int64) *scoring.Input
 			in.MarketCountries = &n
 		case "payback_months":
 			in.PaybackMonths = &n
+		case "validation_score":
+			in.ValidationScore = &n
+		case "keyword_coverage":
+			in.KeywordCoverage = &n
+		case "intent_clarity":
+			in.IntentClarity = &n
+		case "launch_page_count":
+			in.LaunchPageCount = &n
+		case "monetization_score":
+			in.MonetizationScore = &n
+		case "differentiation_score":
+			in.DifferentiationScore = &n
+		case "tech_score":
+			in.TechScore = &n
+		case "operational_score":
+			in.OperationalScore = &n
 		}
 	}
 	return in
+}
+
+type scoreSummary struct {
+	product *scoring.ScoreResult
+	domain  *scoring.ScoreResult
+	site    *scoring.ScoreResult
+	final   float64
+	input   *scoring.Input
+	gates   []scoring.GateResult
+	decision string
+	reasons  []string
+}
+
+func computeScores(st *store.Store, set *rules.Set, project *store.Project, product *store.Product, domain *store.Domain) scoreSummary {
+	in := inputFromEvidence(st, "product", product.ID)
+	// merge site-type evidence (attached to project)
+	siteIn := inputFromEvidence(st, "site", project.ID)
+	if siteIn.ValidationScore != nil {
+		in.ValidationScore = siteIn.ValidationScore
+	}
+	if siteIn.KeywordCoverage != nil {
+		in.KeywordCoverage = siteIn.KeywordCoverage
+	}
+	if siteIn.IntentClarity != nil {
+		in.IntentClarity = siteIn.IntentClarity
+	}
+	if siteIn.LaunchPageCount != nil {
+		in.LaunchPageCount = siteIn.LaunchPageCount
+	}
+	if siteIn.MonetizationScore != nil {
+		in.MonetizationScore = siteIn.MonetizationScore
+	}
+	if siteIn.DifferentiationScore != nil {
+		in.DifferentiationScore = siteIn.DifferentiationScore
+	}
+	if siteIn.TechScore != nil {
+		in.TechScore = siteIn.TechScore
+	}
+	if siteIn.OperationalScore != nil {
+		in.OperationalScore = siteIn.OperationalScore
+	}
+	in.SemanticFit = ptr(75)
+	in.BrandScore = ptr(75)
+	in.SpellScore = ptr(75)
+	in.SeoTopicFit = ptr(70)
+	in.ExtensibilityScore = ptr(70)
+	in.TLDScore = tldScore(domain.TLD)
+	in.HistoryClean = historyScore(domain.HistoryStatus)
+	pScore := scoring.Score(&set.Product, in)
+	dScore := scoring.Score(&set.Domain, in)
+	sScore := scoring.Score(&set.Site, in)
+	final := scoring.FinalScore(pScore.Score, dScore.Score, sScore.Score, &set.Matching)
+	hasKW := len(pScore.Missing) == 0
+	gates := scoring.RunGates(set.Gates.Gates, scoring.GateInput{HasProduct: true, BusinessModel: product.BusinessModel, DomainOwnership: domain.Ownership, DomainRegistered: domain.Registered != 0, TrademarkRisk: domain.TrademarkRisk != 0, HistoryStatus: domain.HistoryStatus, SpellScore: in.SpellScore, ExpectedMarket: domain.ExpectedMarket, ProjectMarket: project.Market, HasVerifiedKW: hasKW})
+	decision, reasons := scoring.Decide(gates)
+	return scoreSummary{product: &pScore, domain: &dScore, site: &sScore, final: final, input: in, gates: gates, decision: decision, reasons: reasons}
 }
 
 func runPlan(set *rules.Set, st *store.Store, args []string) error {
@@ -378,11 +440,12 @@ func runPlan(set *rules.Set, st *store.Store, args []string) error {
 	if p == nil || product == nil || domain == nil {
 		return fmt.Errorf("project/product/domain not found")
 	}
-	path, err := planner.Generate(planner.PlanInput{Project: p, Product: product, Domain: domain, RulesVersion: set.Version(), OutputDir: out})
+	summary := computeScores(st, set, p, product, domain)
+	path, err := planner.Generate(planner.PlanInput{Project: p, Product: product, Domain: domain, FinalScore: summary.final, RulesVersion: set.Version(), OutputDir: out})
 	if err != nil {
 		return err
 	}
-	return printJSON(map[string]any{"status": "created", "path": path})
+	return printJSON(map[string]any{"status": "created", "path": path, "final_score": summary.final})
 }
 func runTasks(st *store.Store, args []string) error {
 	pid, err := planner.ParseID(mustArg(args, "--project"))

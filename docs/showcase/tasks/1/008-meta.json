@@ -1,0 +1,11 @@
+# Task 008: meta.json
+
+## Agent
+pi
+
+## Instructions
+Read and implement the plan artifact: `docs/showcase/everclaw-plan/meta.json`.
+
+## Acceptance
+- [ ] Run `go test ./...`
+- [ ] Run `npm run build`
