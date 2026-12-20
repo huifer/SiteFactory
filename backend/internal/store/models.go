@@ -112,6 +112,11 @@ type AgentTask struct {
 	Status    string `json:"status"`
 	Result    string `json:"result"`
 	Skill     string `json:"skill"`
+	Phase     string `json:"phase"`
+	TaskKey   string `json:"task_key"`
+	Priority  int    `json:"priority"`
+	DependsOn string `json:"depends_on"`
+	PlanDir   string `json:"plan_dir"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
 }

@@ -91,6 +91,17 @@ func runServe(cfg config.Config, set *rules.Set, dbPath string) {
 	defer schedulerCancel()
 	go (&lifecycle.Scheduler{Store: st, Interval: time.Duration(cfg.ReviewIntervalSec) * time.Second, MinVisitsKill: cfg.MinVisitsKill, MinImpressions60d: cfg.MinImpressions60d, EvidenceMaxAgeDays: cfg.EvidenceMaxAgeDays, Logger: logger}).Run(schedulerCtx)
 	srv := server.New(cfg, st, set, registry, pi, logger)
+	if pi != nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		promptTimeout := time.Duration(cfg.PiTimeoutSec) * time.Second
+		if promptTimeout <= 0 || promptTimeout > 30*time.Minute {
+			promptTimeout = 30 * time.Minute
+		}
+		pipeline := &piagent.PipelineRunner{Client: pi, Store: st, WorkDir: cfg.WorkDir, SkillDir: filepath.Join(cfg.Root, ".agents", "skills"), AllowedCommands: cfg.AllowCommands, MaxRetries: 3, TimeoutPerTask: promptTimeout * 4, PromptTimeout: promptTimeout, Logger: logger}
+		go pipeline.Run(ctx)
+		logger.Info("Pi build pipeline active", "workdir", cfg.WorkDir, "skill_dir", filepath.Join(cfg.Root, ".agents", "skills"), "prompt_timeout", promptTimeout.String())
+	}
 	logger.Info("SiteFactory API listening", "addr", cfg.HTTPAddr, "rules", set.Version())
 	if err := http.ListenAndServe(cfg.HTTPAddr, srv.Handler()); err != nil {
 		fatal("server: %v", err)
@@ -117,7 +128,11 @@ func runCommand(cfg config.Config, set *rules.Set, st *store.Store, args []strin
 	case "plan":
 		return runPlan(set, st, args[1:])
 	case "tasks":
-		return runTasks(st, args[1:])
+		return runTasks(set, st, args[1:])
+	case "build":
+		return runBuild(st, args[1:])
+	case "pipeline":
+		return runPipeline(set, st, args[1:])
 	case "import-domains":
 		return runImportDomains(st, args[1:])
 	case "provider-status":
@@ -140,8 +155,14 @@ Usage:
   sitefactory [global flags] score product|domain|site --json '{...}'
   sitefactory [global flags] gates --json '{...}'
   sitefactory [global flags] eval --project ID --product ID --domain ID
-  sitefactory [global flags] plan --project ID --product ID --domain ID --out DIR
+  sitefactory [global flags] plan --project ID --product ID --domain ID --out DIR [--stack auto|astro|tanstack-start]
   sitefactory [global flags] tasks --project ID --plan DIR --out DIR
+  sitefactory [global flags] build --project ID --plan DIR --out DIR
+  sitefactory [global flags] pipeline --project ID --product ID --domain ID --out DIR [--stack auto|astro|tanstack-start]
+
+One-shot website pipeline: sitefactory pipeline generates the plan package and
+the dependency-aware Pi task DAG. With SITEFACTORY_PI_ENABLED=true the API
+server promotes ready tasks automatically until QA and release phases complete.
   sitefactory [global flags] import-domains --file FILE
   sitefactory [global flags] provider-status
   sitefactory [global flags] backup --out FILE
@@ -347,12 +368,12 @@ func inputFromEvidence(st *store.Store, subject string, id int64) *scoring.Input
 }
 
 type scoreSummary struct {
-	product *scoring.ScoreResult
-	domain  *scoring.ScoreResult
-	site    *scoring.ScoreResult
-	final   float64
-	input   *scoring.Input
-	gates   []scoring.GateResult
+	product  *scoring.ScoreResult
+	domain   *scoring.ScoreResult
+	site     *scoring.ScoreResult
+	final    float64
+	input    *scoring.Input
+	gates    []scoring.GateResult
 	decision string
 	reasons  []string
 }
@@ -419,6 +440,7 @@ func runPlan(set *rules.Set, st *store.Store, args []string) error {
 	if out == "" {
 		out = filepath.Join("website-plan", fmt.Sprint(pid))
 	}
+	stackOverride, _ := valueArg(args, "--stack")
 	p, err := st.GetProject(pid)
 	if err != nil {
 		return err
@@ -441,13 +463,13 @@ func runPlan(set *rules.Set, st *store.Store, args []string) error {
 		return fmt.Errorf("project/product/domain not found")
 	}
 	summary := computeScores(st, set, p, product, domain)
-	path, err := planner.Generate(planner.PlanInput{Project: p, Product: product, Domain: domain, FinalScore: summary.final, RulesVersion: set.Version(), OutputDir: out})
+	path, err := planner.Generate(planner.PlanInput{Project: p, Product: product, Domain: domain, FinalScore: summary.final, RulesVersion: set.Version(), OutputDir: out, StackOverride: stackOverride})
 	if err != nil {
 		return err
 	}
 	return printJSON(map[string]any{"status": "created", "path": path, "final_score": summary.final})
 }
-func runTasks(st *store.Store, args []string) error {
+func runTasks(set *rules.Set, st *store.Store, args []string) error {
 	pid, err := planner.ParseID(mustArg(args, "--project"))
 	if err != nil {
 		return err
@@ -460,41 +482,125 @@ func runTasks(st *store.Store, args []string) error {
 	if out == "" {
 		out = "tasks"
 	}
-	files, err := taskFiles(planDir)
+	stack, err := stackFromPlan(planDir)
 	if err != nil {
 		return err
 	}
-	dir := filepath.Join(out, fmt.Sprint(pid))
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	dir, tasks, err := planner.GenerateTaskPackage(pid, planDir, out, stack)
+	if err != nil {
 		return err
 	}
-	var tasks []store.AgentTask
-	for i, name := range files {
-		content := fmt.Sprintf("# Task %03d: %s\n\n## Agent\npi\n\n## Instructions\nRead and implement the plan artifact: `%s`.\n\n## Acceptance\n- [ ] Run `go test ./...`\n- [ ] Run `npm run build`\n", i+1, filepath.Base(name), name)
-		path := filepath.Join(dir, fmt.Sprintf("%03d-%s", i+1, strings.ToLower(strings.ReplaceAll(filepath.Base(name), " ", "-"))))
-		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+	for i := range tasks {
+		if err := st.CreateTask(&tasks[i]); err != nil {
 			return err
 		}
-		t := store.AgentTask{ProjectID: pid, Kind: "build", Agent: "pi", Title: filepath.Base(path), Prompt: content, Skill: "sf-build", Status: "pending"}
-		if err := st.CreateTask(&t); err != nil {
-			return err
-		}
-		tasks = append(tasks, t)
 	}
 	return printJSON(map[string]any{"directory": dir, "tasks": tasks})
 }
-func taskFiles(dir string) ([]string, error) {
-	var files []string
-	err := filepath.WalkDir(dir, func(path string, e os.DirEntry, err error) error {
-		if err != nil {
+
+func runBuild(st *store.Store, args []string) error {
+	pid, err := planner.ParseID(mustArg(args, "--project"))
+	if err != nil {
+		return err
+	}
+	planDir, _ := valueArg(args, "--plan")
+	if planDir == "" {
+		return fmt.Errorf("missing --plan")
+	}
+	out, _ := valueArg(args, "--out")
+	if out == "" {
+		out = "tasks"
+	}
+	stack, err := stackFromPlan(planDir)
+	if err != nil {
+		return err
+	}
+	dir, tasks, err := planner.GenerateTaskPackage(pid, planDir, out, stack)
+	if err != nil {
+		return err
+	}
+	for i := range tasks {
+		if err := st.CreateTask(&tasks[i]); err != nil {
 			return err
 		}
-		if !e.IsDir() && path != "" {
-			files = append(files, path)
+	}
+	return printJSON(map[string]any{"status": "created", "directory": dir, "tasks": tasks})
+}
+
+func runPipeline(set *rules.Set, st *store.Store, args []string) error {
+	pid, err := planner.ParseID(mustArg(args, "--project"))
+	if err != nil {
+		return err
+	}
+	productID, err := planner.ParseID(mustArg(args, "--product"))
+	if err != nil {
+		return err
+	}
+	domainID, err := planner.ParseID(mustArg(args, "--domain"))
+	if err != nil {
+		return err
+	}
+	out, _ := valueArg(args, "--out")
+	if out == "" {
+		out = filepath.Join("exports", fmt.Sprint(pid))
+	}
+	stackOverride, _ := valueArg(args, "--stack")
+	planPath, err := runPlanToPath(set, st, pid, productID, domainID, out, stackOverride)
+	if err != nil {
+		return err
+	}
+	stack, err := stackFromPlan(planPath)
+	if err != nil {
+		return err
+	}
+	taskDir, tasks, err := planner.GenerateTaskPackage(pid, planPath, filepath.Join(out, "tasks"), stack)
+	if err != nil {
+		return err
+	}
+	for i := range tasks {
+		if err := st.CreateTask(&tasks[i]); err != nil {
+			return err
 		}
-		return nil
-	})
-	return files, err
+	}
+	return printJSON(map[string]any{"status": "created", "plan": planPath, "task_directory": taskDir, "tasks": tasks})
+}
+
+func runPlanToPath(set *rules.Set, st *store.Store, pid, productID, domainID int64, out, stackOverride string) (string, error) {
+	p, err := st.GetProject(pid)
+	if err != nil {
+		return "", err
+	}
+	product, err := st.GetProduct(productID)
+	if err != nil {
+		return "", err
+	}
+	domains, err := st.ListDomains()
+	if err != nil {
+		return "", err
+	}
+	var domain *store.Domain
+	for i := range domains {
+		if domains[i].ID == domainID {
+			domain = &domains[i]
+		}
+	}
+	if p == nil || product == nil || domain == nil {
+		return "", fmt.Errorf("project/product/domain not found")
+	}
+	summary := computeScores(st, set, p, product, domain)
+	return planner.Generate(planner.PlanInput{Project: p, Product: product, Domain: domain, FinalScore: summary.final, RulesVersion: set.Version(), OutputDir: out, StackOverride: stackOverride})
+}
+
+func stackFromPlan(planDir string) (planner.StackDecision, error) {
+	data, err := os.ReadFile(filepath.Join(planDir, "stack-decision.json"))
+	if err != nil {
+		return planner.StackDecision{}, fmt.Errorf("read stack decision: %w", err)
+	}
+	var stack planner.StackDecision
+	if err := json.Unmarshal(data, &stack); err != nil {
+		return planner.StackDecision{}, fmt.Errorf("parse stack decision: %w", err)
+	}
+	return stack, nil
 }
 func runImportDomains(st *store.Store, args []string) error {
 	path, err := valueArg(args, "--file")

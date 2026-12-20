@@ -213,6 +213,16 @@ func (s *Store) MarkStaleEvidence(nowTime time.Time, maxAgeDays int) (int64, err
 	return res.RowsAffected()
 }
 
+func (s *Store) RecoverStaleRunningTasks(staleAfter time.Duration) (int64, error) {
+	cutoff := time.Now().UTC().Add(-staleAfter).Format(time.RFC3339)
+	res, err := s.DB.Exec(`UPDATE agent_tasks SET status='failed', result=?, updated_at=? WHERE status='running' AND updated_at < ?`,
+		`{"success":false,"summary":"task reclaimed after server restart or timeout","errors":["stale running state"]}`, now(), cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 func (s *Store) ValidateStore() error {
 	var n int
 	if err := s.DB.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table'`).Scan(&n); err != nil {

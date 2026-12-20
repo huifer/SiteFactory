@@ -1,0 +1,81 @@
+package piagent
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestParseTaskFileReadsSkillPhaseAndCommands(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "task.md")
+	content := `# Build pages
+
+## Agent
+pi
+
+## Skill
+sf-implementation
+
+## Phase
+build
+
+## Priority
+50
+
+## Depends On
+- 04-scaffold-app
+
+## Context
+- Plan directory: exports/plan
+
+## Instructions
+Implement pages.
+
+## Acceptance
+- [ ] Routes render
+
+## Checks
+- npm run build
+- npm run test
+
+## Completion
+Return JSON.
+`
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := ParseTaskFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.Skill != "sf-implementation" || spec.Phase != "build" {
+		t.Fatalf("skill/phase = %s/%s", spec.Skill, spec.Phase)
+	}
+	if len(spec.Commands) != 2 || !strings.Contains(spec.Commands[0], "npm run build") {
+		t.Fatalf("commands = %#v", spec.Commands)
+	}
+	if !strings.Contains(spec.Prompt, "Implement pages") {
+		t.Fatalf("prompt = %q", spec.Prompt)
+	}
+}
+
+func TestParseChecksReturnsExecutableCommandsOnly(t *testing.T) {
+	prompt := `# Lock stack
+
+## Acceptance
+- [ ] The selected framework is explicit
+
+## Checks
+- npm run build
+`
+	checks := ParseChecks(prompt)
+	if len(checks) != 1 || checks[0] != "npm run build" {
+		t.Fatalf("checks = %#v", checks)
+	}
+	acceptance := ParseAcceptance(prompt)
+	if len(acceptance) != 1 || acceptance[0] != "The selected framework is explicit" {
+		t.Fatalf("acceptance = %#v", acceptance)
+	}
+}

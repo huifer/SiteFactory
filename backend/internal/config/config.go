@@ -9,6 +9,7 @@ import (
 
 // Config contains runtime configuration. All defaults are safe for local development.
 type Config struct {
+	Root               string
 	HTTPAddr           string
 	DBPath             string
 	RulesDir           string
@@ -53,6 +54,7 @@ type ProviderConfig struct {
 func Load() Config {
 	root := env("SITEFACTORY_ROOT", ".")
 	return Config{
+		Root:               root,
 		HTTPAddr:           env("SITEFACTORY_HTTP_ADDR", ":8080"),
 		DBPath:             env("SITEFACTORY_DB_PATH", filepath.Join(root, "data", "sitefactory.db")),
 		RulesDir:           env("SITEFACTORY_RULES_DIR", filepath.Join(root, "backend", "rules")),

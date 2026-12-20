@@ -50,8 +50,22 @@ export interface AgentTask {
   status: string
   result: string
   skill: string
+  phase: string
+  task_key: string
+  priority: number
+  depends_on: string
+  plan_dir: string
   created_at: string
   updated_at: string
+}
+
+export interface PipelineResponse {
+  status: string
+  project_id: number
+  plan: string
+  task_directory: string
+  final_score: number
+  tasks: AgentTask[]
 }
 
 const base = import.meta.env.VITE_API_BASE ?? '/api'
@@ -77,6 +91,8 @@ export const api = {
   listDomains: () => request<Domain[]>('/v1/domains'),
   importDomains: (domains: string[]) => request<{ inserted: number }>('/v1/domains/import', { method: 'POST', body: JSON.stringify({ domains }) }),
   listTasks: () => request<AgentTask[]>('/v1/tasks'),
+  listProjectTasks: (projectId: number) => request<AgentTask[]>(`/v1/projects/${projectId}/tasks`),
+  startPipeline: (projectId: number, payload: { product_id: number; domain_id: number; output_dir?: string; stack?: string }) => request<PipelineResponse>(`/v1/projects/${projectId}/pipeline`, { method: 'POST', body: JSON.stringify(payload) }),
   runTask: (id: number) => request<{ status: string; task_id: number }>(`/v1/tasks/${id}/run`, { method: 'POST' }),
   score: (kind: 'product' | 'domain' | 'site', values: Record<string, unknown>) => request(`/v1/score/${kind}`, { method: 'POST', body: JSON.stringify(values) }),
   gates: (values: Record<string, unknown>) => request('/v1/gates', { method: 'POST', body: JSON.stringify(values) }),

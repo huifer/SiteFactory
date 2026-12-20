@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { Send, Bot, Terminal, FileText, Sparkles, Loader2, Zap, Copy } from 'lucide-react'
-import { api, type AgentTask } from '../lib/api'
+import { api, type AgentTask, type Project, type Product, type Domain } from '../lib/api'
 import { Card, CardHeader, CardBody } from '../components/ui/Card'
 import { Badge } from '../components/ui/Badge'
 import { Input } from '../components/ui/Input'
@@ -23,38 +23,78 @@ interface Task {
   title: string
   status: string
   skill: string
+  phase: string
+  task_key: string
+  priority: number
+  depends_on: string
   created_at: string
 }
 
 const mockTasks: Task[] = [
-  { id: 1, kind: 'research', agent: 'pi', title: '产品发现: Automatic Cat Litter Box', status: 'done', skill: 'sf-research', created_at: '2026-01-10T10:00:00Z' },
-  { id: 2, kind: 'research', agent: 'pi', title: '市场分析: US Pet Market', status: 'done', skill: 'sf-research', created_at: '2026-01-10T11:30:00Z' },
-  { id: 3, kind: 'plan', agent: 'pi', title: '生成网站规划包: everclaw.com', status: 'running', skill: 'sf-plan', created_at: '2026-01-12T09:00:00Z' },
-  { id: 4, kind: 'build', agent: 'codex', title: 'Astro 初始化 + Tailwind 配置', status: 'pending', skill: 'sf-build', created_at: '2026-01-12T10:00:00Z' },
-  { id: 5, kind: 'build', agent: 'codex', title: '路由 + 组件库搭建', status: 'pending', skill: 'sf-build', created_at: '2026-01-12T10:00:00Z' },
+  { id: 1, kind: 'research', agent: 'pi', title: '产品发现: Automatic Cat Litter Box', status: 'done', skill: 'sf-research', phase: 'research', task_key: '01-research', priority: 10, depends_on: '[]', created_at: '2026-01-10T10:00:00Z' },
+  { id: 2, kind: 'research', agent: 'pi', title: '市场分析: US Pet Market', status: 'done', skill: 'sf-research', phase: 'research', task_key: '02-research', priority: 20, depends_on: '["01-research"]', created_at: '2026-01-10T11:30:00Z' },
+  { id: 3, kind: 'plan', agent: 'pi', title: '生成网站规划包: everclaw.com', status: 'running', skill: 'sf-plan', phase: 'plan', task_key: '03-plan', priority: 30, depends_on: '["01-research","02-research"]', created_at: '2026-01-12T09:00:00Z' },
+  { id: 4, kind: 'design', agent: 'pi', title: '定义视觉系统', status: 'pending', skill: 'sf-visual-direction', phase: 'design', task_key: '02-visual-direction', priority: 20, depends_on: '["01-stack-contract"]', created_at: '2026-01-12T10:00:00Z' },
+  { id: 5, kind: 'build', agent: 'pi', title: '初始化 Astro + 设计令牌', status: 'pending', skill: 'sf-implementation', phase: 'build', task_key: '04-scaffold-app', priority: 40, depends_on: '["02-visual-direction","03-content-model"]', created_at: '2026-01-12T10:00:00Z' },
 ]
 
 const skills = [
-  { id: 'sf-research', name: 'sf-research', desc: '产品发现、市场分析、竞品调研、关键词挖掘、域名语义分析' },
-  { id: 'sf-decision', name: 'sf-decision', desc: '确定性评分、硬性门槛、匹配矩阵、最终裁决' },
-  { id: 'sf-plan', name: 'sf-plan', desc: '网站规划包生成：路由、关键词地图、内容计划、技术规格' },
-  { id: 'sf-build', name: 'sf-build', desc: 'Pi 任务分派、执行跟踪、验收' },
+  { id: 'sf-sitefactory', name: 'sf-sitefactory', desc: '端到端产品到建站、发布和生命周期复盘' },
+  { id: 'sf-research', name: 'sf-research', desc: '产品发现、市场分析、竞品调研、关键词与域名证据' },
+  { id: 'sf-decision', name: 'sf-decision', desc: '确定性评分、硬性门槛、最终裁决' },
+  { id: 'sf-plan', name: 'sf-plan', desc: '网站规划包、技术栈决策与可执行任务 DAG' },
+  { id: 'sf-stack-selector', name: 'sf-stack-selector', desc: 'Astro / TanStack Start 场景化选择' },
+  { id: 'sf-visual-direction', name: 'sf-visual-direction', desc: '视觉方向、设计令牌、响应式与动效规范' },
+  { id: 'sf-content-model', name: 'sf-content-model', desc: '类型化内容模型、路由映射与证据边界' },
+  { id: 'sf-implementation', name: 'sf-implementation', desc: 'Astro / TanStack Start 生产实现' },
+  { id: 'sf-seo-structured-data', name: 'sf-seo-structured-data', desc: 'Metadata、JSON-LD、Sitemap、Robots' },
+  { id: 'sf-performance-assets', name: 'sf-performance-assets', desc: '图片、字体、JS/CSS 与 Core Web Vitals' },
+  { id: 'sf-quality-gate', name: 'sf-quality-gate', desc: '发布前质量门与证据报告' },
+  { id: 'sf-release', name: 'sf-release', desc: '预览、发布、回滚与上线检查' },
+  { id: 'sf-task-orchestrator', name: 'sf-task-orchestrator', desc: '任务 DAG、依赖、重试与状态管理' },
 ]
 
 export default function AIWorkspace() {
+  const [projects, setProjects] = useState<Project[]>([])
+  const [products, setProducts] = useState<Product[]>([])
+  const [domains, setDomains] = useState<Domain[]>([])
+  const [pipelineProject, setPipelineProject] = useState('')
+  const [pipelineProduct, setPipelineProduct] = useState('')
+  const [pipelineDomain, setPipelineDomain] = useState('')
+  const [pipelineBusy, setPipelineBusy] = useState(false)
+  const [pipelineResult, setPipelineResult] = useState('')
   const [messages, setMessages] = useState<Message[]>([
-    { id: '1', role: 'system', content: 'SiteFactory AI Workspace 已就绪。Pi RPC 子进程运行中，已加载 sf-research, sf-decision, sf-plan, sf-build 技能。', timestamp: new Date().toISOString() },
-    { id: '2', role: 'assistant', content: '你好！我是你的 SiteFactory 决策助手。我可以帮你：\n\n1. **研究产品** - `/skill:sf-research product_discovery` 发现新机会\n2. **评分决策** - `/skill:sf-decision score_product` 确定性评分\n3. **生成规划** - `/skill:sf-plan` 生成网站完整规划包\n4. **分派构建** - `/skill:sf-build` 生成 Pi 任务文件\n\n请输入指令或直接提问。', timestamp: new Date().toISOString() },
+    { id: '1', role: 'system', content: 'SiteFactory AI Workspace 已就绪。Pi RPC 子进程运行中，已加载端到端建站、研究、决策、规划、视觉、内容、实现、SEO、性能、QA、发布与任务编排技能。', timestamp: new Date().toISOString() },
+    { id: '2', role: 'assistant', content: '你好！我是你的 SiteFactory 建站助手。我可以帮你：\n\n1. **研究并选品** - 采集带来源和验证状态的产品/市场证据\n2. **确定性决策** - 运行 Product / Domain / Site Score 与硬门槛\n3. **技术栈与规划** - 自动选择 Astro 或 TanStack Start，生成路由/内容/视觉/SEO 合约\n4. **自动建站** - Pi 按 DAG 执行视觉、内容模型、页面、JSON-LD、性能与 QA\n5. **发布与复盘** - 准备预览/生产/回滚，并按 30/60/90/180 天复盘\n\n请输入产品目标，或直接执行下一步。', timestamp: new Date().toISOString() },
   ])
   const [input, setInput] = useState('')
   const [streaming, setStreaming] = useState(false)
-  const [selectedSkill, setSelectedSkill] = useState('sf-research')
+  const [selectedSkill, setSelectedSkill] = useState('sf-sitefactory')
   const [showSkillModal, setShowSkillModal] = useState(false)
   const [tasks, setTasks] = useState(mockTasks)
 
   useEffect(() => {
     api.listTasks().then((items: AgentTask[]) => { if (items.length > 0) setTasks(items) }).catch(() => undefined)
+    api.listProjects().then(setProjects).catch(() => undefined)
+    api.listProducts().then(setProducts).catch(() => undefined)
+    api.listDomains().then(setDomains).catch(() => undefined)
   }, [])
+  const runPipeline = async () => {
+    if (!pipelineProject || !pipelineProduct || !pipelineDomain || pipelineBusy) return
+    setPipelineBusy(true)
+    setPipelineResult('')
+    try {
+      const res = await api.startPipeline(Number(pipelineProject), { product_id: Number(pipelineProduct), domain_id: Number(pipelineDomain) })
+      setPipelineResult(`规划包: ${res.plan}\n任务目录: ${res.task_directory}\n综合分: ${res.final_score}\n任务数: ${res.tasks?.length ?? 0}\nPi 流水线已开始按依赖顺序执行。`)
+      const items = await api.listTasks()
+      if (items.length > 0) setTasks(items)
+    } catch (error) {
+      setPipelineResult(`启动失败: ${(error as Error).message}`)
+    } finally {
+      setPipelineBusy(false)
+    }
+  }
+
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   const scrollToBottom = () => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -166,6 +206,38 @@ export default function AIWorkspace() {
           <Card>
             <CardHeader>
               <div className="flex items-center justify-between">
+                <h3 className="font-semibold">一键建站流水线</h3>
+                <Sparkles size={18} className="text-brand-500" />
+              </div>
+            </CardHeader>
+            <CardBody className="space-y-3">
+              <div>
+                <label className="label">项目（需已 approved）</label>
+                <Select value={pipelineProject} onChange={e => setPipelineProject(e.target.value)}
+                  options={[{value:'',label:'选择项目'},...projects.map(p => ({value:String(p.id),label:`${p.name} (${p.status})`}))]} />
+              </div>
+              <div>
+                <label className="label">产品</label>
+                <Select value={pipelineProduct} onChange={e => setPipelineProduct(e.target.value)}
+                  options={[{value:'',label:'选择产品'},...products.map(p => ({value:String(p.id),label:p.name}))]} />
+              </div>
+              <div>
+                <label className="label">域名</label>
+                <Select value={pipelineDomain} onChange={e => setPipelineDomain(e.target.value)}
+                  options={[{value:'',label:'选择域名'},...domains.map(d => ({value:String(d.id),label:d.domain}))]} />
+              </div>
+              <Button className="w-full" disabled={pipelineBusy || !pipelineProject || !pipelineProduct || !pipelineDomain} onClick={runPipeline}>
+                {pipelineBusy ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
+                {pipelineBusy ? '规划生成中...' : '生成规划并启动 Pi 流水线'}
+              </Button>
+              {pipelineResult && <pre className="text-xs bg-surface-tertiary rounded-lg p-3 whitespace-pre-wrap text-text-secondary">{pipelineResult}</pre>}
+              <p className="text-xs text-text-tertiary">流程：技术栈决策 → 视觉 → 内容模型 → 实现 → JSON-LD/SEO → 性能 → 质量门 → 发布包。每步有依赖与验收，失败自动停线。</p>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <div className="flex items-center justify-between">
                 <h3 className="font-semibold">技能面板</h3>
                 <Zap size={18} className="text-warning-500" />
               </div>
@@ -195,21 +267,23 @@ export default function AIWorkspace() {
                 <table className="table">
                   <thead>
                     <tr>
-                      <th className="w-20">类型</th>
+                      <th className="w-24">阶段</th>
                       <th>标题</th>
-                      <th className="w-24">Agent</th>
+                      <th className="w-20">Agent</th>
                       <th className="w-28">状态</th>
-                      <th className="w-24">技能</th>
+                      <th className="w-36">技能</th>
+                      <th className="w-40">依赖</th>
                     </tr>
                   </thead>
                   <tbody>
                     {tasks.map(t => (
                       <tr key={t.id}>
-                        <td><Badge variant="info" className="text-xs">{t.kind}</Badge></td>
+                        <td><Badge variant="info" className="text-xs">{t.phase || t.kind}</Badge></td>
                         <td className="text-text-secondary truncate max-w-[200px]">{t.title}</td>
-                        <td><Badge variant={t.agent==='pi'?'info':'neutral'} className="text-xs">{t.agent}</Badge></td>
+                        <td><Badge variant="info" className="text-xs">{t.agent}</Badge></td>
                         <td><Badge variant={t.status==='done'?'success':t.status==='running'?'warning':'neutral'} className="text-xs">{t.status}</Badge></td>
                         <td className="font-mono text-xs text-text-tertiary">{t.skill}</td>
+                        <td className="font-mono text-xs text-text-tertiary truncate max-w-[160px]">{t.depends_on || '[]'}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -242,16 +316,16 @@ export default function AIWorkspace() {
                 <GitCompare size={16} /> 匹配矩阵
               </Button>
               <Button variant="secondary" className="w-full justify-start" onClick={() => {
-                setInput('/skill:sf-plan --project 1 --product 5 --domain 3')
+                setInput('/skill:sf-plan --project 1 --product 1 --domain 1')
                 handleSend({preventDefault:()=>{}} as any)
               }}>
-                <FileText size={16} /> 生成规划包
+                <FileText size={16} /> 生成建站规划
               </Button>
               <Button variant="secondary" className="w-full justify-start" onClick={() => {
-                setInput('/skill:sf-build --project 1 --plan ./website-plan')
+                setInput('/skill:sf-task-orchestrator create tasks --project 1 --plan ./exports/project-1-plan')
                 handleSend({preventDefault:()=>{}} as any)
               }}>
-                <Terminal size={16} /> 分派构建任务
+                <Terminal size={16} /> 创建自动建站任务
               </Button>
             </CardBody>
           </Card>

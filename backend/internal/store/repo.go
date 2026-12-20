@@ -309,12 +309,24 @@ func (s *Store) ListEvaluations(projectID int64) ([]Evaluation, error) {
 	return out, rows.Err()
 }
 
+func (s *Store) LatestDecision(projectID int64) (*Decision, error) {
+	var d Decision
+	err := s.DB.QueryRow(`SELECT d.id,d.evaluation_id,d.decision,d.gates,d.reasons,d.decided_by,d.decided_at
+	FROM decisions d JOIN evaluations e ON e.id=d.evaluation_id
+	WHERE e.project_id=? ORDER BY d.id DESC LIMIT 1`, projectID).Scan(
+		&d.ID, &d.EvaluationID, &d.Decision, &d.Gates, &d.Reasons, &d.DecidedBy, &d.DecidedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return &d, err
+}
+
 // ---------- Agent tasks ----------
 
 func (s *Store) CreateTask(t *AgentTask) error {
 	n := now()
-	res, err := s.DB.Exec(`INSERT INTO agent_tasks(project_id,kind,agent,title,prompt,status,result,skill,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?)`, t.ProjectID, t.Kind, t.Agent, t.Title, t.Prompt, t.Status, t.Result, t.Skill, n, n)
+	res, err := s.DB.Exec(`INSERT INTO agent_tasks(project_id,kind,agent,title,prompt,status,result,skill,phase,task_key,priority,depends_on,plan_dir,created_at,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, t.ProjectID, t.Kind, t.Agent, t.Title, t.Prompt, t.Status, t.Result, t.Skill, t.Phase, t.TaskKey, t.Priority, t.DependsOn, t.PlanDir, n, n)
 	if err != nil {
 		return err
 	}
@@ -329,7 +341,15 @@ func (s *Store) UpdateTask(t *AgentTask) error {
 }
 
 func (s *Store) ListTasks() ([]AgentTask, error) {
-	rows, err := s.DB.Query(`SELECT id,project_id,kind,agent,title,prompt,status,result,skill,created_at,updated_at FROM agent_tasks ORDER BY id DESC`)
+	return s.listTasks(`SELECT id,project_id,kind,agent,title,prompt,status,result,skill,phase,task_key,priority,depends_on,plan_dir,created_at,updated_at FROM agent_tasks ORDER BY id DESC`)
+}
+
+func (s *Store) ListProjectTasks(projectID int64) ([]AgentTask, error) {
+	return s.listTasks(`SELECT id,project_id,kind,agent,title,prompt,status,result,skill,phase,task_key,priority,depends_on,plan_dir,created_at,updated_at FROM agent_tasks WHERE project_id=? ORDER BY priority ASC,id ASC`, projectID)
+}
+
+func (s *Store) listTasks(query string, args ...any) ([]AgentTask, error) {
+	rows, err := s.DB.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -337,7 +357,7 @@ func (s *Store) ListTasks() ([]AgentTask, error) {
 	var out []AgentTask
 	for rows.Next() {
 		var t AgentTask
-		if err := rows.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Agent, &t.Title, &t.Prompt, &t.Status, &t.Result, &t.Skill, &t.CreatedAt, &t.UpdatedAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Agent, &t.Title, &t.Prompt, &t.Status, &t.Result, &t.Skill, &t.Phase, &t.TaskKey, &t.Priority, &t.DependsOn, &t.PlanDir, &t.CreatedAt, &t.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, t)

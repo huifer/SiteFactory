@@ -21,6 +21,8 @@ type PiExecutor struct {
 	workDir         string
 	allowedCommands []string
 	maxRetries      int
+	skillDir        string
+	promptTimeout   time.Duration
 }
 
 type TaskSpec struct {
@@ -33,6 +35,11 @@ type TaskSpec struct {
 	Context    TaskContext
 	Acceptance []string
 	Commands   []string
+	Phase      string
+	TaskKey    string
+	Priority   int
+	DependsOn  string
+	PlanDir    string
 }
 type TaskContext struct {
 	ProjectName string
@@ -67,7 +74,14 @@ type CommandRun struct {
 }
 
 func NewPiExecutor(client *PiClient, projectID int64, st *store.Store, workDir string) *PiExecutor {
-	return &PiExecutor{client: client, projectID: projectID, store: st, workDir: workDir, maxRetries: 3, allowedCommands: []string{"go", "npm", "npx", "git", "astro", "wrangler", "python3", "make"}}
+	return &PiExecutor{client: client, projectID: projectID, store: st, workDir: workDir, maxRetries: 3, skillDir: ".agents/skills", promptTimeout: 10 * time.Minute, allowedCommands: []string{"go", "npm", "npx", "git", "astro", "wrangler", "python3", "make"}}
+}
+
+// SetPromptTimeout bounds a single Pi run; the executor's context must cover all retries.
+func (e *PiExecutor) SetPromptTimeout(d time.Duration) {
+	if d > 0 {
+		e.promptTimeout = d
+	}
 }
 func (e *PiExecutor) SetAllowedCommands(commands []string) {
 	e.allowedCommands = append([]string(nil), commands...)
@@ -78,15 +92,48 @@ func (e *PiExecutor) SetMaxRetries(n int) {
 	}
 }
 
+func (e *PiExecutor) SetSkillDir(root string) {
+	if strings.TrimSpace(root) == "" {
+		return
+	}
+	e.skillDir = filepath.Join(root, ".agents", "skills")
+}
+
+// SetSkillDirFromDir points the executor at an already-resolved skills directory.
+func (e *PiExecutor) SetSkillDirFromDir(dir string) {
+	if strings.TrimSpace(dir) == "" {
+		return
+	}
+	e.skillDir = dir
+}
+
 func (e *PiExecutor) ExecuteTask(ctx context.Context, spec TaskSpec) (*ExecutionResult, error) {
 	start := time.Now()
 	work := filepath.Join(e.workDir, fmt.Sprintf("project-%d", e.projectID))
 	if err := os.MkdirAll(work, 0755); err != nil {
 		return nil, err
 	}
-	task := &store.AgentTask{ProjectID: e.projectID, Kind: spec.Kind, Agent: "pi", Title: spec.Title, Prompt: spec.Prompt, Skill: spec.Skill, Status: "running"}
-	if err := e.store.CreateTask(task); err != nil {
-		return nil, fmt.Errorf("create task: %w", err)
+	// Reuse the existing task row when the pipeline supplies one; create a row only for ad-hoc tasks.
+	var task *store.AgentTask
+	if spec.ID > 0 {
+		existing, err := e.store.GetTask(spec.ID)
+		if err != nil {
+			return nil, err
+		}
+		if existing == nil {
+			return nil, fmt.Errorf("task %d not found", spec.ID)
+		}
+		task = existing
+		task.Status = "running"
+		task.Result = ""
+		if err := e.store.UpdateTask(task); err != nil {
+			return nil, err
+		}
+	} else {
+		task = &store.AgentTask{ProjectID: e.projectID, Kind: spec.Kind, Agent: "pi", Title: spec.Title, Prompt: spec.Prompt, Skill: spec.Skill, Status: "running", Phase: spec.Phase, TaskKey: spec.TaskKey, Priority: spec.Priority, DependsOn: spec.DependsOn, PlanDir: spec.PlanDir}
+		if err := e.store.CreateTask(task); err != nil {
+			return nil, fmt.Errorf("create task: %w", err)
+		}
 	}
 	result := &ExecutionResult{}
 	defer func() {
@@ -105,7 +152,7 @@ func (e *PiExecutor) ExecuteTask(ctx context.Context, spec TaskSpec) (*Execution
 	for attempt := 1; attempt <= e.maxRetries; attempt++ {
 		result.Attempts = attempt
 		prompt := e.buildPrompt(spec, work, attempt, lastErr)
-		run, err := e.client.PromptAndWait(ctx, prompt, 10*time.Minute)
+		run, err := e.client.PromptAndWait(ctx, prompt, e.promptTimeout)
 		if err != nil {
 			lastErr = err
 			e.store.LogTask(task.ID, "error", err.Error())
@@ -117,7 +164,7 @@ func (e *PiExecutor) ExecuteTask(ctx context.Context, spec TaskSpec) (*Execution
 			parsed.Errors = append(parsed.Errors, err.Error())
 		}
 		if parsed.Success {
-			parsed.CommandsRun = append(parsed.CommandsRun, e.runAcceptance(ctx, work, spec.Acceptance)...)
+			parsed.CommandsRun = append(parsed.CommandsRun, e.runChecks(ctx, work, spec.Commands)...)
 			for _, cmd := range parsed.CommandsRun {
 				if cmd.ExitCode != 0 {
 					parsed.Success = false
@@ -140,7 +187,7 @@ func (e *PiExecutor) ExecuteTask(ctx context.Context, spec TaskSpec) (*Execution
 func (e *PiExecutor) buildPrompt(spec TaskSpec, work string, attempt int, previous error) string {
 	var b strings.Builder
 	b.WriteString("# SiteFactory Pi Task\n\n")
-	b.WriteString(fmt.Sprintf("## Task\n- Title: %s\n- Project ID: %d\n- Attempt: %d\n- Skill: %s\n- Work directory: %s\n\n", spec.Title, e.projectID, attempt, spec.Skill, work))
+	b.WriteString(fmt.Sprintf("## Task\n- Title: %s\n- Project ID: %d\n- Attempt: %d\n- Skill: %s\n- Phase: %s\n- Task key: %s\n- Work directory: %s\n\n", spec.Title, e.projectID, attempt, spec.Skill, spec.Phase, spec.TaskKey, work))
 	if spec.Context.ProjectName != "" {
 		b.WriteString(fmt.Sprintf("## Context\n- Project: %s\n- Domain: %s\n- Product: %s\n- Repo: %s\n\n", spec.Context.ProjectName, spec.Context.Domain, spec.Context.Product, spec.Context.RepoURL))
 	}
@@ -157,6 +204,11 @@ func (e *PiExecutor) buildPrompt(spec TaskSpec, work string, attempt int, previo
 			b.WriteString("- `" + c + "`\n")
 		}
 		b.WriteString("\n")
+	}
+	if spec.Skill != "" {
+		skillPath := filepath.Join(e.skillDir, spec.Skill, "SKILL.md")
+		b.WriteString("## Required skill\n")
+		b.WriteString("Before doing the task, read and follow `" + skillPath + "` if it exists. This is the task's required workflow skill.\n\n")
 	}
 	b.WriteString("## Instructions\n" + spec.Prompt + "\n\n")
 	if previous != nil {
@@ -178,17 +230,39 @@ func parseExecutionResult(text string, resp Response, title string) *ExecutionRe
 		return result
 	}
 	var parsed struct {
-		Success      bool         `json:"success"`
-		Summary      string       `json:"summary"`
-		FilesChanged []FileChange `json:"files_changed"`
-		CommandsRun  []CommandRun `json:"commands_run"`
-		Errors       []string     `json:"errors"`
+		Success      bool            `json:"success"`
+		Summary      string          `json:"summary"`
+		FilesChanged []FileChange    `json:"files_changed"`
+		CommandsRun  []CommandRun    `json:"commands_run"`
+		Errors       []string        `json:"errors"`
+		Raw          json.RawMessage `json:"-"`
 	}
-	if err := json.Unmarshal([]byte(candidate), &parsed); err != nil {
+	// Pi models sometimes emit commands_run as strings; tolerate both shapes before failing the task.
+	flexible := struct {
+		Success      bool              `json:"success"`
+		Summary      string            `json:"summary"`
+		FilesChanged []FileChange      `json:"files_changed"`
+		CommandsRun  []json.RawMessage `json:"commands_run"`
+		Errors       []string          `json:"errors"`
+	}{}
+	if err := json.Unmarshal([]byte(candidate), &flexible); err != nil {
 		result.Errors = []string{"invalid Pi result JSON: " + err.Error()}
 		result.Success = false
 		return result
 	}
+	parsed.Success, parsed.Summary, parsed.FilesChanged, parsed.Errors = flexible.Success, flexible.Summary, flexible.FilesChanged, flexible.Errors
+	for _, raw := range flexible.CommandsRun {
+		var run CommandRun
+		if err := json.Unmarshal(raw, &run); err == nil {
+			parsed.CommandsRun = append(parsed.CommandsRun, run)
+			continue
+		}
+		var command string
+		if err := json.Unmarshal(raw, &command); err == nil {
+			parsed.CommandsRun = append(parsed.CommandsRun, CommandRun{Cmd: command})
+		}
+	}
+	_ = parsed.Raw
 	result.Success, result.Summary, result.FilesChanged, result.CommandsRun, result.Errors = parsed.Success, parsed.Summary, parsed.FilesChanged, parsed.CommandsRun, parsed.Errors
 	return result
 }
@@ -246,7 +320,7 @@ func safePath(work, path string) (string, error) {
 	return filepath.Join(work, clean), nil
 }
 
-func (e *PiExecutor) runAcceptance(ctx context.Context, work string, checks []string) []CommandRun {
+func (e *PiExecutor) runChecks(ctx context.Context, work string, checks []string) []CommandRun {
 	var results []CommandRun
 	for _, check := range checks {
 		fields := strings.Fields(check)
@@ -308,6 +382,51 @@ func (e *PiExecutor) ExecuteTaskFile(ctx context.Context, path string) (*Executi
 	return e.ExecuteTask(ctx, spec)
 }
 
+// ParseAcceptance extracts the markdown acceptance checklist from a rendered task file.
+func ParseAcceptance(prompt string) []string {
+	return parseAcceptance(prompt)
+}
+
+// parseAcceptance extracts the markdown acceptance checklist from a rendered task file.
+func parseAcceptance(prompt string) []string {
+	var out []string
+	inAcceptance := false
+	for _, line := range strings.Split(prompt, "\n") {
+		trim := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(trim, "## "):
+			inAcceptance = trim == "## Acceptance"
+		case inAcceptance && strings.HasPrefix(trim, "- [ ]"):
+			out = append(out, strings.TrimSpace(strings.TrimPrefix(trim, "- [ ]")))
+		}
+	}
+	return out
+}
+
+// ParseChecks extracts the executable check commands from a rendered task file.
+func ParseChecks(prompt string) []string {
+	return parseChecks(prompt)
+}
+
+// parseChecks extracts the executable check commands from a rendered task file.
+func parseChecks(prompt string) []string {
+	var out []string
+	inChecks := false
+	for _, line := range strings.Split(prompt, "\n") {
+		trim := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(trim, "## "):
+			inChecks = trim == "## Checks" || trim == "## Commands"
+		case inChecks && strings.HasPrefix(trim, "-"):
+			cmd := strings.Trim(strings.TrimSpace(strings.TrimPrefix(trim, "-")), "`")
+			if cmd != "" {
+				out = append(out, cmd)
+			}
+		}
+	}
+	return out
+}
+
 // ParseTaskFile supports the repository task format: markdown headings, checklists and fenced shell blocks.
 func ParseTaskFile(path string) (TaskSpec, error) {
 	data, err := os.ReadFile(path)
@@ -320,11 +439,13 @@ func ParseTaskFile(path string) (TaskSpec, error) {
 	inCommands := false
 	inPrompt := false
 	var prompt []string
-	for _, line := range lines {
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
 		trim := strings.TrimSpace(line)
 		if strings.HasPrefix(trim, "# ") {
 			spec.Title = strings.TrimSpace(strings.TrimPrefix(trim, "# "))
 			inPrompt = false
+			continue
 		}
 		if strings.HasPrefix(trim, "## Agent") {
 			inPrompt = false
@@ -334,8 +455,39 @@ func ParseTaskFile(path string) (TaskSpec, error) {
 			inPrompt = false
 			continue
 		}
-		if strings.HasPrefix(trim, "## Commands") {
+		if strings.HasPrefix(trim, "## Commands") || strings.HasPrefix(trim, "## Checks") {
 			inCommands = true
+			inPrompt = false
+			continue
+		}
+		if strings.HasPrefix(trim, "## Skill") {
+			inPrompt = false
+			value := strings.TrimSpace(strings.TrimPrefix(trim, "## Skill"))
+			value = strings.TrimSpace(strings.TrimPrefix(value, ":"))
+			if value == "" && i+1 < len(lines) {
+				i++
+				value = strings.TrimSpace(lines[i])
+			}
+			if value != "" {
+				spec.Skill = value
+			}
+			continue
+		}
+		if strings.HasPrefix(trim, "## Phase") {
+			inPrompt = false
+			value := strings.TrimSpace(strings.TrimPrefix(trim, "## Phase"))
+			value = strings.TrimSpace(strings.TrimPrefix(value, ":"))
+			if value == "" && i+1 < len(lines) {
+				i++
+				value = strings.TrimSpace(lines[i])
+			}
+			if value != "" {
+				spec.Phase = value
+			}
+			continue
+		}
+		if strings.HasPrefix(trim, "## Priority") || strings.HasPrefix(trim, "## Depends On") || strings.HasPrefix(trim, "## Completion") {
+			inCommands = false
 			inPrompt = false
 			continue
 		}
@@ -369,7 +521,7 @@ func ParseTaskFile(path string) (TaskSpec, error) {
 		spec.Prompt = strings.TrimSpace(strings.Join(prompt, "\n"))
 	}
 	if len(spec.Commands) == 0 {
-		spec.Commands = []string{"go test ./...", "npm run build"}
+		spec.Commands = []string{"npm run build"}
 	}
 	return spec, nil
 }

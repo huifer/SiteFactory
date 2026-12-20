@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -36,8 +37,22 @@ func Open(path string) (*Store, error) {
 func (s *Store) Close() error { return s.DB.Close() }
 
 func (s *Store) migrate() error {
-	_, err := s.DB.Exec(schema)
-	return err
+	if _, err := s.DB.Exec(schema); err != nil {
+		return err
+	}
+	// Additive migrations keep existing local databases usable without destructive resets.
+	for _, migration := range []string{
+		"ALTER TABLE agent_tasks ADD COLUMN phase TEXT NOT NULL DEFAULT 'build'",
+		"ALTER TABLE agent_tasks ADD COLUMN task_key TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE agent_tasks ADD COLUMN priority INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE agent_tasks ADD COLUMN depends_on TEXT NOT NULL DEFAULT '[]'",
+		"ALTER TABLE agent_tasks ADD COLUMN plan_dir TEXT DEFAULT ''",
+	} {
+		if _, err := s.DB.Exec(migration); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+			return err
+		}
+	}
+	return nil
 }
 
 const schema = `
@@ -159,13 +174,18 @@ CREATE TABLE IF NOT EXISTS decisions (
 CREATE TABLE IF NOT EXISTS agent_tasks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   project_id INTEGER REFERENCES projects(id),
-  kind TEXT NOT NULL,                      -- research|plan|build|review
-  agent TEXT NOT NULL DEFAULT 'pi',        -- pi|codex
+  kind TEXT NOT NULL,                      -- research|plan|design|build|seo|performance|qa|release|review
+  agent TEXT NOT NULL DEFAULT 'pi',        -- pi only
   title TEXT NOT NULL,
   prompt TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending',  -- pending|running|done|failed|cancelled
+  status TEXT NOT NULL DEFAULT 'pending',  -- pending|blocked|running|done|failed|cancelled
   result TEXT DEFAULT '',
   skill TEXT DEFAULT '',                   -- 使用的 skill 名
+  phase TEXT NOT NULL DEFAULT 'build',
+  task_key TEXT NOT NULL DEFAULT '',
+  priority INTEGER NOT NULL DEFAULT 0,
+  depends_on TEXT NOT NULL DEFAULT '[]',   -- JSON array of task blueprint IDs
+  plan_dir TEXT DEFAULT '',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

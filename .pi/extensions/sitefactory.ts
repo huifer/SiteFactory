@@ -59,4 +59,21 @@ export default function siteFactoryExtension(pi: ExtensionAPI) {
   }, ["product_score", "domain_score", "site_score"], (input) => ["final", String(input.product_score), String(input.domain_score), String(input.site_score)]));
 
   pi.registerTool(tool("sf_provider_status", "Show configured provider availability; no credentials are exposed.", {}, [], () => ["provider-status"]));
+
+  pi.registerTool(tool("sf_plan_site", "Generate a deterministic website plan and build-task DAG for an approved product/domain pair.", {
+    project_id: Type.Number(), product_id: Type.Number(), domain_id: Type.Number(), out: Type.Optional(Type.String()), stack: Type.Optional(Type.String()),
+  }, ["project_id", "product_id", "domain_id"], (input) => {
+    const args = ["plan", "--project", String(input.project_id), "--product", String(input.product_id), "--domain", String(input.domain_id)];
+    if (input.out) args.push("--out", String(input.out));
+    if (input.stack) args.push("--stack", String(input.stack));
+    return args;
+  }));
+
+  pi.registerTool(tool("sf_create_build_tasks", "Create the project build-task DAG from an existing website plan.", {
+    project_id: Type.Number(), plan: Type.String(), out: Type.Optional(Type.String()),
+  }, ["project_id", "plan"], (input) => {
+    const args = ["tasks", "--project", String(input.project_id), "--plan", String(input.plan)];
+    if (input.out) args.push("--out", String(input.out));
+    return args;
+  }));
 }

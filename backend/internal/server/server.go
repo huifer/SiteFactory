@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"sitefactory/internal/config"
 	"sitefactory/internal/lifecycle"
 	"sitefactory/internal/piagent"
+	"sitefactory/internal/planner"
 	"sitefactory/internal/providers"
 	"sitefactory/internal/rules"
 	"sitefactory/internal/scoring"
@@ -53,6 +56,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/evidence/{subjectType}/{subjectID}", s.evidence)
 	mux.HandleFunc("POST /api/v1/research/keywords", s.researchKeywords)
 	mux.HandleFunc("GET /api/v1/tasks", s.tasks)
+	mux.HandleFunc("GET /api/v1/projects/{id}/tasks", s.projectTasks)
+	mux.HandleFunc("POST /api/v1/projects/{id}/pipeline", s.startPipeline)
 	mux.HandleFunc("POST /api/v1/tasks/{id}/run", s.runTask)
 	mux.HandleFunc("POST /api/v1/score/{kind}", s.score)
 	mux.HandleFunc("POST /api/v1/gates", s.gates)
@@ -392,14 +397,163 @@ func (s *Server) tasks(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, v)
 }
-func (s *Server) runTask(w http.ResponseWriter, r *http.Request) {
+
+func (s *Server) startPipeline(w http.ResponseWriter, r *http.Request) {
+	projectID, err := idParam(r)
+	if err != nil {
+		writeError(w, 400, err)
+		return
+	}
+	var req struct {
+		ProductID int64  `json:"product_id"`
+		DomainID  int64  `json:"domain_id"`
+		OutputDir string `json:"output_dir"`
+		Stack     string `json:"stack"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeError(w, 400, err)
+		return
+	}
+	if req.ProductID <= 0 || req.DomainID <= 0 {
+		writeError(w, 400, errors.New("product_id and domain_id are required"))
+		return
+	}
+	project, err := s.store.GetProject(projectID)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	product, err := s.store.GetProduct(req.ProductID)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	domains, err := s.store.ListDomains()
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	var domain *store.Domain
+	for i := range domains {
+		if domains[i].ID == req.DomainID {
+			domain = &domains[i]
+		}
+	}
+	if project == nil || product == nil || domain == nil {
+		writeError(w, 404, errors.New("project/product/domain not found"))
+		return
+	}
+	if project.Status != lifecycle.Approved && project.Status != lifecycle.Building {
+		writeError(w, 409, fmt.Errorf("project must be approved before pipeline start (status=%s)", project.Status))
+		return
+	}
+	if req.OutputDir == "" {
+		req.OutputDir = filepath.Join(s.cfg.ExportDir, fmt.Sprintf("project-%d-plan", projectID))
+	}
+	finalScore := s.pipelineScore(project, product, domain)
+	planPath, err := planner.Generate(planner.PlanInput{Project: project, Product: product, Domain: domain, FinalScore: finalScore, RulesVersion: s.rules.Version(), OutputDir: req.OutputDir, StackOverride: req.Stack})
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	stack, err := readStackDecision(planPath)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	taskDir, tasks, err := planner.GenerateTaskPackage(projectID, planPath, filepath.Join(req.OutputDir, "tasks"), stack)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	for i := range tasks {
+		if err := s.store.CreateTask(&tasks[i]); err != nil {
+			writeError(w, 500, err)
+			return
+		}
+	}
+	if project.Status == lifecycle.Approved {
+		_, _ = s.store.TransitionProject(projectID, lifecycle.Building, "website pipeline created", "pipeline")
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"status": "ready", "project_id": projectID, "plan": planPath, "task_directory": taskDir, "final_score": finalScore, "tasks": tasks})
+}
+
+func readStackDecision(planDir string) (planner.StackDecision, error) {
+	data, err := os.ReadFile(filepath.Join(planDir, "stack-decision.json"))
+	if err != nil {
+		return planner.StackDecision{}, err
+	}
+	var stack planner.StackDecision
+	if err := json.Unmarshal(data, &stack); err != nil {
+		return planner.StackDecision{}, err
+	}
+	return stack, nil
+}
+
+func (s *Server) pipelineScore(project *store.Project, product *store.Product, domain *store.Domain) float64 {
+	in := &scoring.Input{}
+	for _, e := range s.mustEvidence("product", product.ID) {
+		value, err := strconv.ParseFloat(e.Value, 64)
+		if err != nil {
+			if e.Metric == "trend_direction" {
+				v := e.Value
+				in.TrendDirection = &v
+			}
+			continue
+		}
+		switch e.Metric {
+		case "search_volume":
+			in.SearchVolume = &value
+		case "cpc":
+			in.CPC = &value
+		case "affiliate_commission_pct":
+			in.AffiliateCommissionPct = &value
+		case "product_price":
+			in.ProductPrice = &value
+		case "keyword_difficulty":
+			in.KeywordDifficulty = &value
+		case "serp_big_brands":
+			in.SerpBigBrands = &value
+		case "supply_availability":
+			in.SupplyAvailability = &value
+		case "mvp_effort_days":
+			in.MvpEffortDays = &value
+		case "content_pages_estimate":
+			in.ContentPagesEstimate = &value
+		case "market_countries":
+			in.MarketCountries = &value
+		case "payback_months":
+			in.PaybackMonths = &value
+		}
+	}
+	in.SemanticFit, in.BrandScore, in.SpellScore, in.SeoTopicFit, in.ExtensibilityScore = floatPtr(75), floatPtr(75), floatPtr(75), floatPtr(70), floatPtr(70)
+	in.TLDScore, in.HistoryClean = floatPtr(75), floatPtr(75)
+	return scoring.FinalScore(scoring.Score(&s.rules.Product, in).Score, scoring.Score(&s.rules.Domain, in).Score, scoring.Score(&s.rules.Site, in).Score, &s.rules.Matching)
+}
+
+func (s *Server) mustEvidence(subject string, id int64) []store.Evidence {
+	v, _ := s.store.ListEvidence(subject, id)
+	return v
+}
+func floatPtr(value float64) *float64 { return &value }
+
+func (s *Server) projectTasks(w http.ResponseWriter, r *http.Request) {
 	id, err := idParam(r)
 	if err != nil {
 		writeError(w, 400, err)
 		return
 	}
-	if s.pi == nil {
-		writeError(w, 424, errors.New("Pi is disabled or unavailable"))
+	v, err := s.store.ListProjectTasks(id)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	writeJSON(w, 200, v)
+}
+func (s *Server) runTask(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		writeError(w, 400, err)
 		return
 	}
 	task, err := s.store.GetTask(id)
@@ -411,13 +565,42 @@ func (s *Server) runTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, errors.New("task not found"))
 		return
 	}
+	if blocked, reason := s.taskDependenciesBlocked(task); blocked {
+		writeError(w, 409, errors.New(reason))
+		return
+	}
+	if s.pi == nil {
+		writeError(w, 424, errors.New("Pi is disabled or unavailable"))
+		return
+	}
 	executor := piagent.NewPiExecutor(s.pi, task.ProjectID, s.store, s.cfg.WorkDir)
+	executor.SetSkillDir(s.cfg.Root)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(s.cfg.PiTimeoutSec)*time.Second)
 		defer cancel()
-		_, _ = executor.ExecuteTask(ctx, piagent.TaskSpec{ID: task.ID, Kind: task.Kind, Agent: "pi", Title: task.Title, Prompt: task.Prompt, Skill: task.Skill})
+		_, _ = executor.ExecuteTask(ctx, piagent.TaskSpec{ID: task.ID, Kind: task.Kind, Agent: "pi", Title: task.Title, Prompt: task.Prompt, Skill: task.Skill, Acceptance: piagent.ParseAcceptance(task.Prompt), Commands: piagent.ParseChecks(task.Prompt), Phase: task.Phase, TaskKey: task.TaskKey, Priority: task.Priority, DependsOn: task.DependsOn, PlanDir: task.PlanDir})
 	}()
 	writeJSON(w, 202, map[string]any{"status": "started", "task_id": id})
+}
+
+func (s *Server) taskDependenciesBlocked(task *store.AgentTask) (bool, string) {
+	if task.TaskKey == "" || task.DependsOn == "" || task.DependsOn == "[]" {
+		return false, ""
+	}
+	var dependencies []string
+	if err := json.Unmarshal([]byte(task.DependsOn), &dependencies); err != nil {
+		return true, "invalid task dependency metadata"
+	}
+	for _, dependency := range dependencies {
+		upstream, err := s.store.TaskByKey(task.ProjectID, dependency)
+		if err != nil {
+			return true, fmt.Sprintf("check dependency %s: %v", dependency, err)
+		}
+		if upstream == nil || upstream.Status != "done" {
+			return true, fmt.Sprintf("task %s is blocked by unfinished dependency %s", task.TaskKey, dependency)
+		}
+	}
+	return false, ""
 }
 
 func (s *Server) score(w http.ResponseWriter, r *http.Request) {
@@ -483,6 +666,12 @@ paths:
     post: {summary: Run deterministic product/domain/site score, responses: {"200": {description: OK}}}
   /api/v1/gates:
     post: {summary: Run hard gates, responses: {"200": {description: OK}}}
+  /api/v1/tasks:
+    get: {summary: List build tasks, responses: {"200": {description: OK}}}
+  /api/v1/projects/{id}/tasks:
+    get: {summary: List project build tasks in dependency order, responses: {"200": {description: OK}}}
+  /api/v1/projects/{id}/pipeline:
+    post: {summary: Generate the deterministic plan and start the automated build pipeline, responses: {"202": {description: Accepted}, "409": {description: Project not approved}}}
   /api/v1/tasks/{id}/run:
-    post: {summary: Run a task through Pi RPC, responses: {"202": {description: Accepted}}}
+    post: {summary: Run a dependency-ready task through Pi RPC, responses: {"202": {description: Accepted}, "409": {description: Blocked by dependency}}}
 `

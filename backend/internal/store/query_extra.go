@@ -4,8 +4,18 @@ import "database/sql"
 
 func (s *Store) GetTask(id int64) (*AgentTask, error) {
 	var t AgentTask
-	err := s.DB.QueryRow(`SELECT id,project_id,kind,agent,title,prompt,status,result,skill,created_at,updated_at FROM agent_tasks WHERE id=?`, id).Scan(
-		&t.ID, &t.ProjectID, &t.Kind, &t.Agent, &t.Title, &t.Prompt, &t.Status, &t.Result, &t.Skill, &t.CreatedAt, &t.UpdatedAt)
+	err := s.DB.QueryRow(`SELECT id,project_id,kind,agent,title,prompt,status,result,skill,phase,task_key,priority,depends_on,plan_dir,created_at,updated_at FROM agent_tasks WHERE id=?`, id).Scan(
+		&t.ID, &t.ProjectID, &t.Kind, &t.Agent, &t.Title, &t.Prompt, &t.Status, &t.Result, &t.Skill, &t.Phase, &t.TaskKey, &t.Priority, &t.DependsOn, &t.PlanDir, &t.CreatedAt, &t.UpdatedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return &t, err
+}
+
+func (s *Store) TaskByKey(projectID int64, taskKey string) (*AgentTask, error) {
+	var t AgentTask
+	err := s.DB.QueryRow(`SELECT id,project_id,kind,agent,title,prompt,status,result,skill,phase,task_key,priority,depends_on,plan_dir,created_at,updated_at FROM agent_tasks WHERE project_id=? AND task_key=? ORDER BY id DESC LIMIT 1`, projectID, taskKey).Scan(
+		&t.ID, &t.ProjectID, &t.Kind, &t.Agent, &t.Title, &t.Prompt, &t.Status, &t.Result, &t.Skill, &t.Phase, &t.TaskKey, &t.Priority, &t.DependsOn, &t.PlanDir, &t.CreatedAt, &t.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

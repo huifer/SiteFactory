@@ -412,11 +412,21 @@ Build the binaries first with `make build`, then run commands from the repositor
 # Evaluate stored project, product, and domain records
 ./bin/sitefactory eval --project 1 --product 1 --domain 1
 
-# Generate a website planning package
+# Generate a website planning package (auto-selects Astro or TanStack Start)
 ./bin/sitefactory plan --project 1 --product 1 --domain 1 --out ./exports/project-1-plan
 
-# Generate Pi task files from a planning package
+# Override the deterministic stack selection when required
+./bin/sitefactory plan --project 1 --product 1 --domain 1 --out ./exports/project-1-plan --stack astro
+
+# Generate dependency-aware Pi task files from a planning package
 ./bin/sitefactory tasks --project 1 --plan ./exports/project-1-plan --out ./tasks
+
+# Alias that prepares the complete automated website build DAG
+./bin/sitefactory build --project 1 --plan ./exports/project-1-plan --out ./tasks
+
+# One-shot: generate the plan package and the Pi task DAG in a single command
+# (auto-selects Astro or TanStack Start; --stack astro overrides explicitly)
+./bin/sitefactory pipeline --project 1 --product 1 --domain 1 --out ./exports/project-1
 
 # Import domains from a CSV file
 ./bin/sitefactory import-domains --file ./domains.csv
@@ -504,6 +514,7 @@ The full API description is available in [docs/openapi.yaml](docs/openapi.yaml).
 - `GET /api/v1/evidence/{subjectType}/{subjectID}`
 - `POST /api/v1/research/keywords`
 - `GET /api/v1/tasks`
+- `GET /api/v1/projects/{id}/tasks`
 - `POST /api/v1/tasks/{id}/run`
 - `POST /api/v1/score/{product|domain|site}`
 - `POST /api/v1/gates`
@@ -821,11 +832,20 @@ Compose 配置会通过本地 `data/`、`exports/` 和 `workspaces/` 目录持�
 # 评估已存储的项目、产品和域名记录
 ./bin/sitefactory eval --project 1 --product 1 --domain 1
 
-# 生成网站规划包
+# 生成网站规划包（自动选择 Astro 或 TanStack Start）
 ./bin/sitefactory plan --project 1 --product 1 --domain 1 --out ./exports/project-1-plan
 
-# 根据规划包生成 Pi 任务文件
+# 必要时显式覆盖确定性技术栈选择
+./bin/sitefactory plan --project 1 --product 1 --domain 1 --out ./exports/project-1-plan --stack astro
+
+# 根据规划包生成带依赖关系的 Pi 任务文件
 ./bin/sitefactory tasks --project 1 --plan ./exports/project-1-plan --out ./tasks
+
+# 准备完整自动建站任务 DAG 的别名
+./bin/sitefactory build --project 1 --plan ./exports/project-1-plan --out ./tasks
+
+# 一条命令生成规划包与 Pi 任务 DAG（自动选择 Astro 或 TanStack Start，可用 --stack 显式覆盖）
+./bin/sitefactory pipeline --project 1 --product 1 --domain 1 --out ./exports/project-1
 
 # 从 CSV 导入域名
 ./bin/sitefactory import-domains --file ./domains.csv
@@ -913,6 +933,7 @@ export SITEFACTORY_PI_ARGS='--mode rpc --no-session --extension .pi/extensions/s
 - `GET /api/v1/evidence/{subjectType}/{subjectID}`
 - `POST /api/v1/research/keywords`
 - `GET /api/v1/tasks`
+- `GET /api/v1/projects/{id}/tasks`
 - `POST /api/v1/tasks/{id}/run`
 - `POST /api/v1/score/{product|domain|site}`
 - `POST /api/v1/gates`
