@@ -207,16 +207,27 @@ func (e *PiExecutor) buildPrompt(spec TaskSpec, work string, attempt int, previo
 	}
 	if spec.Skill != "" {
 		skillPath := filepath.Join(e.skillDir, spec.Skill, "SKILL.md")
-		b.WriteString("## Required skill\n")
-		b.WriteString("Before doing the task, read and follow `" + skillPath + "` if it exists. This is the task's required workflow skill.\n\n")
+		if data, err := os.ReadFile(skillPath); err == nil && len(data) > 0 {
+			// Embed the skill contract directly: the model cannot skip a file it
+			// has already been given, and a missing skill no longer fails silently.
+			b.WriteString("## Required skill: " + spec.Skill + "\n")
+			b.WriteString("Follow this workflow contract for the whole task.\n\n")
+			b.WriteString("<skill name=\"" + spec.Skill + "\" path=\"" + skillPath + "\">\n")
+			b.Write(data)
+			b.WriteString("</skill>\n\n")
+		} else {
+			b.WriteString("## Required skill missing\n")
+			b.WriteString("The task requires skill `" + spec.Skill + "` but `" + skillPath + "` was not found. Report this in errors and do not proceed as if the skill existed.\n\n")
+		}
 	}
 	b.WriteString("## Instructions\n" + spec.Prompt + "\n\n")
 	if previous != nil {
 		b.WriteString("## Previous attempt failed\n" + previous.Error() + "\nFix it before finishing.\n\n")
 	}
 	b.WriteString("## Completion contract\n")
-	b.WriteString("Use the available Pi tools in the work directory. Run the acceptance checks. End your response with one JSON object in a fenced json block:\n")
-	b.WriteString("```json\n{\"success\":true,\"summary\":\"...\",\"files_changed\":[],\"commands_run\":[],\"errors\":[]}\n```\n")
+	b.WriteString("Use the available Pi tools in the work directory. Run every check. End your response with one JSON object in a fenced json block:\n")
+	b.WriteString("```json\n{\"success\":true,\"summary\":\"...\",\"files_changed\":[{\"path\":\"src/page.astro\",\"operation\":\"create\",\"content\":\"<FULL file content>\"}],\"commands_run\":[{\"cmd\":\"npm run build\",\"exit_code\":0}],\"errors\":[]}\n```\n")
+	b.WriteString("Rules: files_changed entries are objects with path, operation and content. The executor REWRITES each file from `content`, so content must be the complete final file — an empty or omitted content field is rejected and destroys work. All paths are workspace-relative. commands_run accepts objects or plain strings.\n")
 	return b.String()
 }
 

@@ -48,13 +48,15 @@ Require:
 ## Production Release
 
 1. Confirm the quality verdict is `PASS` or approved `PASS_WITH_WARNINGS` with no BLOCK.
-2. Confirm domain DNS/hosting and HTTPS.
-3. Set production environment variables in the secret manager.
-4. Deploy the exact reviewed build.
-5. Verify canonical URLs, sitemap, robots, redirects and 404.
-6. Verify analytics/conversion events in a controlled test.
-7. Submit sitemap only if the site is production-ready.
-8. Record deployment identifier, timestamp and rollback target.
+2. Confirm the production site URL is configured (framework `site` config, canonicals, sitemap, robots, llms.txt) — no placeholder domain such as example.com may ship; `python3 scripts/check-placeholders.py dist` must exit 0 against the production-configured build.
+3. Confirm affiliate/monetization links are real, tested and carrying the correct rel attributes — truncated or fabricated URLs are a BLOCK.
+4. Confirm domain DNS/hosting and HTTPS.
+5. Set production environment variables in the secret manager.
+6. Deploy the exact reviewed build.
+7. Verify canonical URLs, sitemap, robots, redirects and 404.
+8. Verify analytics/conversion events in a controlled test.
+9. Submit sitemap only if the site is production-ready.
+10. Record deployment identifier, timestamp and rollback target.
 
 ## Astro / Cloudflare Pages
 

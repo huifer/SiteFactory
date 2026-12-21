@@ -92,3 +92,32 @@ func TestApplyFileChangesRejectsEmptyContent(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestBuildPromptEmbedsSkillAndStrictContract(t *testing.T) {
+	dir := t.TempDir()
+	skillRoot := t.TempDir()
+	skillDir := filepath.Join(skillRoot, ".agents", "skills", "sf-build")
+	if err := os.MkdirAll(skillDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("# Skill contract\nRun every check.\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	e := NewPiExecutor(nil, 1, nil, dir)
+	e.SetSkillDirFromDir(filepath.Join(skillRoot, ".agents", "skills"))
+	prompt := e.buildPrompt(TaskSpec{Title: "t", Skill: "sf-build", Prompt: "do work"}, dir, 1, nil)
+	if !strings.Contains(prompt, "<skill name=\"sf-build\"") || !strings.Contains(prompt, "Run every check.") {
+		t.Fatal("skill content must be embedded in the prompt")
+	}
+	if strings.Contains(prompt, "if it exists") {
+		t.Fatal("soft skill reference must be gone")
+	}
+	if !strings.Contains(prompt, "complete final file") {
+		t.Fatal("completion contract must state the full-content rule")
+	}
+	// Missing skill must be reported, not silently skipped.
+	prompt = e.buildPrompt(TaskSpec{Title: "t", Skill: "sf-missing", Prompt: "do work"}, dir, 1, nil)
+	if !strings.Contains(prompt, "Required skill missing") {
+		t.Fatal("missing skill must be surfaced in the prompt")
+	}
+}

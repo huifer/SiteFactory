@@ -54,6 +54,18 @@ For every planned route:
 - required fields match visible content
 - sitemap contains canonical indexable URLs only
 - robots directives match index policy
+- the same entity value (rating, price, name) is consistent between visible content, listing pages and JSON-LD
+- `llms.txt` exists, is curated, and every listed URL exists in the build
+
+### 3b. Launch-Readiness Scan (deterministic)
+
+Run the repository scanner as a hard gate and record its output:
+
+```sh
+python3 scripts/check-placeholders.py dist   # exit 0 required
+```
+
+It fails on placeholder domains (example.com), truncated URLs, lorem ipsum, TODO/FIXME markers, missing 404/llms.txt, missing referenced assets (HTML img and JSON-LD url/image/logo) and invalid JSON-LD. A non-zero exit is a BLOCK.
 
 ### 4. Accessibility
 
@@ -139,6 +151,7 @@ Do not infer a pass from absence of output.
 ## Verification Checklist
 
 - [ ] Build, typecheck and tests pass.
+- [ ] `scripts/check-placeholders.py` exits 0 on the production build.
 - [ ] Every route is smoke-tested.
 - [ ] Metadata, schema, sitemap and robots pass.
 - [ ] Keyboard, contrast, focus and reduced motion pass.

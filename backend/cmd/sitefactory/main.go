@@ -135,6 +135,8 @@ func runCommand(cfg config.Config, set *rules.Set, st *store.Store, args []strin
 		return runPipeline(set, st, args[1:])
 	case "import-domains":
 		return runImportDomains(st, args[1:])
+	case "keywords":
+		return runKeywords(st, args[1:])
 	case "provider-status":
 		registry := providers.NewRegistry(providers.NewRDAP(cfg.Providers.RDAP, 30*time.Second), providers.NewWayback(cfg.Providers.Wayback, 30*time.Second), providers.NewGSC(cfg.Providers.GSC, 30*time.Second), providers.NewBing(cfg.Providers.Bing, 30*time.Second), providers.NewGoogleAds(cfg.Providers.GoogleAds), providers.NewAmazon(cfg.Providers.Amazon), providers.CSVProvider{})
 		return printJSON(registry.Statuses())
@@ -164,6 +166,7 @@ One-shot website pipeline: sitefactory pipeline generates the plan package and
 the dependency-aware Pi task DAG. With SITEFACTORY_PI_ENABLED=true the API
 server promotes ready tasks automatically until QA and release phases complete.
   sitefactory [global flags] import-domains --file FILE
+  sitefactory [global flags] keywords --product ID [--set '[{keyword,volume,cpc,kd,source,confidence}]']
   sitefactory [global flags] provider-status
   sitefactory [global flags] backup --out FILE
   sitefactory [global flags] openapi
@@ -607,4 +610,39 @@ func runBackup(st *store.Store, args []string) error {
 		return err
 	}
 	return fmt.Errorf("use sitefactory-backup --db <source> --out %s", out)
+}
+
+// runKeywords stores or lists a product's VERIFIED keyword set:
+//
+//	sitefactory keywords --product ID --set '[{...}]'   (store)
+//	sitefactory keywords --product ID                  (list/verify)
+func runKeywords(st *store.Store, args []string) error {
+	pid, err := planner.ParseID(mustArg(args, "--product"))
+	if err != nil {
+		return err
+	}
+	product, err := st.GetProduct(pid)
+	if err != nil {
+		return err
+	}
+	if product == nil {
+		return fmt.Errorf("product not found")
+	}
+	setJSON, _ := valueArg(args, "--set")
+	if setJSON == "" {
+		ok, count := st.HasVerifiedKeywords(pid)
+		sets, err := st.ListKeywordSets(pid)
+		if err != nil {
+			return err
+		}
+		return printJSON(map[string]any{"product_id": pid, "has_verified_keywords": ok, "keyword_count": count, "sets": sets})
+	}
+	var keywords []store.Keyword
+	if err := json.Unmarshal([]byte(setJSON), &keywords); err != nil {
+		return fmt.Errorf("invalid --set JSON: %w", err)
+	}
+	if err := st.SaveKeywordSet(pid, "cli-import", keywords); err != nil {
+		return err
+	}
+	return printJSON(map[string]any{"product_id": pid, "stored": len(keywords)})
 }

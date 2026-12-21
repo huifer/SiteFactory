@@ -58,6 +58,18 @@ export default function siteFactoryExtension(pi: ExtensionAPI) {
     product_score: Type.Number(), domain_score: Type.Number(), site_score: Type.Number(),
   }, ["product_score", "domain_score", "site_score"], (input) => ["final", String(input.product_score), String(input.domain_score), String(input.site_score)]));
 
+  pi.registerTool(tool("sf_eval", "Run the full project evaluation: deterministic scores, hard gates and GO/CONDITIONAL/NO_GO decision from stored evidence.", {
+    project_id: Type.Number(), product_id: Type.Number(), domain_id: Type.Number(),
+  }, ["project_id", "product_id", "domain_id"], (input) => ["eval", "--project", String(input.project_id), "--product", String(input.product_id), "--domain", String(input.domain_id)]));
+
+  pi.registerTool(tool("sf_keywords", "Store or inspect a product's VERIFIED keyword set (keywords_verified gate evidence). Omit keywords_json to inspect.", {
+    product_id: Type.Number(), keywords_json: Type.Optional(Type.String()),
+  }, ["product_id"], (input) => {
+    const args = ["keywords", "--product", String(input.product_id)];
+    if (input.keywords_json) args.push("--set", input.keywords_json);
+    return args;
+  }));
+
   pi.registerTool(tool("sf_provider_status", "Show configured provider availability; no credentials are exposed.", {}, [], () => ["provider-status"]));
 
   pi.registerTool(tool("sf_plan_site", "Generate a deterministic website plan and build-task DAG for an approved product/domain pair.", {
