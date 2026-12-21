@@ -292,6 +292,11 @@ func (e *PiExecutor) applyFileChanges(work string, changes []FileChange) error {
 		}
 		switch change.Operation {
 		case "create", "modify":
+			// The executor rewrites files from `content`; an empty body would
+			// truncate the file to 0 bytes. Reject it instead of destroying work.
+			if strings.TrimSpace(change.Content) == "" {
+				return fmt.Errorf("file change %q has empty content; create/modify requires the full file body", change.Path)
+			}
 			if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 				return err
 			}

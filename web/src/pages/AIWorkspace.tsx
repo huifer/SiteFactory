@@ -16,28 +16,6 @@ interface Message {
   streaming?: boolean
 }
 
-interface Task {
-  id: number
-  kind: string
-  agent: string
-  title: string
-  status: string
-  skill: string
-  phase: string
-  task_key: string
-  priority: number
-  depends_on: string
-  created_at: string
-}
-
-const mockTasks: Task[] = [
-  { id: 1, kind: 'research', agent: 'pi', title: '产品发现: Automatic Cat Litter Box', status: 'done', skill: 'sf-research', phase: 'research', task_key: '01-research', priority: 10, depends_on: '[]', created_at: '2026-01-10T10:00:00Z' },
-  { id: 2, kind: 'research', agent: 'pi', title: '市场分析: US Pet Market', status: 'done', skill: 'sf-research', phase: 'research', task_key: '02-research', priority: 20, depends_on: '["01-research"]', created_at: '2026-01-10T11:30:00Z' },
-  { id: 3, kind: 'plan', agent: 'pi', title: '生成网站规划包: everclaw.com', status: 'running', skill: 'sf-plan', phase: 'plan', task_key: '03-plan', priority: 30, depends_on: '["01-research","02-research"]', created_at: '2026-01-12T09:00:00Z' },
-  { id: 4, kind: 'design', agent: 'pi', title: '定义视觉系统', status: 'pending', skill: 'sf-visual-direction', phase: 'design', task_key: '02-visual-direction', priority: 20, depends_on: '["01-stack-contract"]', created_at: '2026-01-12T10:00:00Z' },
-  { id: 5, kind: 'build', agent: 'pi', title: '初始化 Astro + 设计令牌', status: 'pending', skill: 'sf-implementation', phase: 'build', task_key: '04-scaffold-app', priority: 40, depends_on: '["02-visual-direction","03-content-model"]', created_at: '2026-01-12T10:00:00Z' },
-]
-
 const skills = [
   { id: 'sf-sitefactory', name: 'sf-sitefactory', desc: '端到端产品到建站、发布和生命周期复盘' },
   { id: 'sf-research', name: 'sf-research', desc: '产品发现、市场分析、竞品调研、关键词与域名证据' },
@@ -71,13 +49,17 @@ export default function AIWorkspace() {
   const [streaming, setStreaming] = useState(false)
   const [selectedSkill, setSelectedSkill] = useState('sf-sitefactory')
   const [showSkillModal, setShowSkillModal] = useState(false)
-  const [tasks, setTasks] = useState(mockTasks)
+  const [tasks, setTasks] = useState<AgentTask[]>([])
 
   useEffect(() => {
-    api.listTasks().then((items: AgentTask[]) => { if (items.length > 0) setTasks(items) }).catch(() => undefined)
+    const loadTasks = () => api.listTasks().then((items: AgentTask[]) => setTasks(items)).catch(() => undefined)
+    loadTasks()
     api.listProjects().then(setProjects).catch(() => undefined)
     api.listProducts().then(setProducts).catch(() => undefined)
     api.listDomains().then(setDomains).catch(() => undefined)
+    // Task statuses change while the Pi pipeline runs; poll while the page is open.
+    const timer = window.setInterval(loadTasks, 10000)
+    return () => window.clearInterval(timer)
   }, [])
   const runPipeline = async () => {
     if (!pipelineProject || !pipelineProduct || !pipelineDomain || pipelineBusy) return
@@ -97,37 +79,70 @@ export default function AIWorkspace() {
 
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
+  const sendCommand = (command: string) => {
+    if (streaming || !command.trim()) return
+    setInput('')
+    void handleCommand(command)
+  }
+
   const scrollToBottom = () => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   useEffect(() => { scrollToBottom() }, [messages])
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!input.trim() || streaming) return
-
-    const userMsg: Message = { id: Date.now().toString(), role: 'user', content: input, timestamp: new Date().toISOString() }
-    setMessages(prev => [...prev, userMsg])
     const cmd = input
     setInput('')
     setStreaming(true)
+    await handleCommand(cmd)
+  }
 
-    // 模拟 Pi RPC 调用
-    setTimeout(() => {
-      let response = ''
-      if (cmd.startsWith('/skill:')) {
-        const skill = cmd.split(' ')[0].replace('/skill:', '')
-        response = `✅ 已调用技能 **${skill}**\n\n模拟执行中...\n\n\`\`\`json\n{\n  "task_id": ${Date.now()},\n  "skill": "${skill}",\n  "status": "running",\n  "prompt": "${cmd}"\n}\n\`\`\``
-      } else if (cmd.includes('score')) {
-        response = `📊 **评分结果** (模拟)\n\n| 维度 | 得分 |\n|---|---:|\n| Product Score | **88.4** |\n| Domain Score  | **94.0** |\n| Site Score    | **94.5** |\n| **Final**     | **91.2** |\n\n**结论**: GO (强烈推荐)\n\n\`\`\`json\n{"decision":"GO","gates":[{"id":"has_product","status":"PASS"}]}\n\`\`\``
-      } else if (cmd.includes('match')) {
-        response = `🔍 **匹配矩阵 Top 5**\n\n| 产品 | 域名 | 匹配分 |\n|---|---|---:|\n| Auto Cat Litter Box | everclaw.com | **94** |\n| Auto Cat Litter Box | dynmeow.com | **91** |\n| Smart Cat Feeder | everclaw.com | **92** |\n| Smart Cat Feeder | dynmeow.com | **89** |\n| AI News Aggregator | realtimeworld.ai | **95** |`
-      } else {
-        response = `🤖 **AI 回复**\n\n收到指令：${cmd}\n\n可用命令：\n- \`/skill:sf-research product_discovery --market US --model Affiliate\`\n- \`/skill:sf-decision score_product --json {...}\`\n- \`/skill:sf-decision match --project 1\`\n- \`/skill:sf-plan --project 1 --product 5 --domain 3\`\n- \`/skill:sf-build --project 1 --plan ./website-plan\``
-      }
+  const handleCommand = async (cmd: string) => {
+    const userMsg: Message = { id: Date.now().toString(), role: 'user', content: cmd, timestamp: new Date().toISOString() }
+    setMessages(prev => [...prev, userMsg])
+    setStreaming(true)
 
-      const assistantMsg: Message = { id: (Date.now()+1).toString(), role: 'assistant', content: response, timestamp: new Date().toISOString() }
+    const reply = (content: string) => {
+      const assistantMsg: Message = { id: (Date.now() + 1).toString(), role: 'assistant', content, timestamp: new Date().toISOString() }
       setMessages(prev => [...prev, assistantMsg])
       setStreaming(false)
-    }, 800)
+    }
+
+    // Real API calls only — this workspace never fabricates scores or task states.
+    const scoreMatch = cmd.match(/score[_ ](product|domain|site)\s+--json\s+(\{.*\})/)
+    if (scoreMatch) {
+      try {
+        const values = JSON.parse(scoreMatch[2])
+        const result: any = await api.score(scoreMatch[1] as 'product' | 'domain' | 'site', values)
+        const rows = (result.dimensions ?? []).map((d: any) => `| ${d.id} | ${d.score} | ${d.status} |`).join('\n')
+        reply(`📊 **${scoreMatch[1]} Score**（确定性评分）\n\n总分: **${result.score}** · 结论: ${result.verdict || '—'} · 状态: ${result.status}\n\n| 维度 | 得分 | 状态 |\n|---|---:|---|\n${rows || '(无维度数据)'}\n\n缺失指标: ${(result.missing ?? []).join(', ') || '无'}`)
+      } catch (error) {
+        reply(`❌ 评分失败: ${(error as Error).message}`)
+      }
+      return
+    }
+    if (cmd.includes('match')) {
+      reply('🔍 匹配矩阵请在 Matching 页面查看（真实数据来自产品×域名评分）。CLI 等价操作：`sitefactory eval --project ID --product ID --domain ID`。')
+      return
+    }
+    const taskMatch = cmd.match(/run[_ ]task\s+(\d+)/)
+    if (taskMatch) {
+      try {
+        const res = await api.runTask(Number(taskMatch[1]))
+        reply(`▶️ 任务 ${res.task_id} 已提交给 Pi 执行（status: ${res.status}）。任务状态会在下方列表自动刷新。`)
+        const items = await api.listTasks()
+        setTasks(items)
+      } catch (error) {
+        reply(`❌ 启动任务失败: ${(error as Error).message}`)
+      }
+      return
+    }
+    if (cmd.startsWith('/skill:')) {
+      const skill = cmd.split(' ')[0].replace('/skill:', '')
+      reply(`ℹ️ 技能 **${skill}** 由后端 Pi 流水线在任务执行时加载（见任务列表的 skill 列）。本对话界面不直接执行技能；请使用上方「一键建站流水线」或 \`sitefactory pipeline\` CLI。`)
+      return
+    }
+    reply('可用操作（全部走真实 API，不模拟数据）：\n- `score product --json {"search_volume":60000,...}` — 确定性产品评分\n- `score domain --json {...}` / `score site --json {...}`\n- `run task <id>` — 把任务提交给 Pi 执行\n- 一键建站流水线：上方表单（项目需 approved）\n- CLI：`sitefactory pipeline --project 1 --product 1 --domain 1 --out exports/1`')
   }
 
   return (
@@ -297,34 +312,19 @@ export default function AIWorkspace() {
               <h3 className="font-semibold">快速操作</h3>
             </CardHeader>
             <CardBody className="space-y-2">
-              <Button variant="secondary" className="w-full justify-start" onClick={() => {
-                setInput('/skill:sf-research product_discovery --market US --model Affiliate --category "Pet Supplies" --budget Solo')
-                handleSend({preventDefault:()=>{}} as any)
-              }}>
+              <Button variant="secondary" className="w-full justify-start" onClick={() => sendCommand('/skill:sf-research product_discovery --market US --model Affiliate --category "Pet Supplies" --budget Solo')}>
                 <Sparkles size={16} /> AI 选品发现
               </Button>
-              <Button variant="secondary" className="w-full justify-start" onClick={() => {
-                setInput('/skill:sf-decision score_product --json {"search_volume":50000}')
-                handleSend({preventDefault:()=>{}} as any)
-              }}>
+              <Button variant="secondary" className="w-full justify-start" onClick={() => sendCommand(`score product --json {"search_volume":50000}`)}>
                 <BarChart2 size={16} /> 确定性评分
               </Button>
-              <Button variant="secondary" className="w-full justify-start" onClick={() => {
-                setInput('/skill:sf-decision match --project 1')
-                handleSend({preventDefault:()=>{}} as any)
-              }}>
+              <Button variant="secondary" className="w-full justify-start" onClick={() => sendCommand('match')}>
                 <GitCompare size={16} /> 匹配矩阵
               </Button>
-              <Button variant="secondary" className="w-full justify-start" onClick={() => {
-                setInput('/skill:sf-plan --project 1 --product 1 --domain 1')
-                handleSend({preventDefault:()=>{}} as any)
-              }}>
+              <Button variant="secondary" className="w-full justify-start" onClick={() => sendCommand('sitefactory plan CLI: sitefactory plan --project 1 --product 1 --domain 1')}>
                 <FileText size={16} /> 生成建站规划
               </Button>
-              <Button variant="secondary" className="w-full justify-start" onClick={() => {
-                setInput('/skill:sf-task-orchestrator create tasks --project 1 --plan ./exports/project-1-plan')
-                handleSend({preventDefault:()=>{}} as any)
-              }}>
+              <Button variant="secondary" className="w-full justify-start" onClick={() => sendCommand('sitefactory tasks CLI: sitefactory tasks --project 1 --plan ./exports/project-1-plan')}>
                 <Terminal size={16} /> 创建自动建站任务
               </Button>
             </CardBody>

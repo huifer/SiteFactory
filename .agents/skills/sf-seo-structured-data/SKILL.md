@@ -69,6 +69,20 @@ Use stable `@id` values and connect entities by reference or `@graph`. Do not ne
 7. Add a 404 page with navigation to useful sections.
 8. Test required fields, canonical consistency, schema/page-content consistency, sitemap URLs and robots directives.
 
+## Cross-Page Consistency (check before QA)
+
+- The same entity must not carry different values on different pages: ratings, prices, names and availability in `home-data`, `review-data`, listing pages and JSON-LD must come from ONE typed source. A card showing 4.5 while the Review schema says 4 is a launch blocker.
+- JSON-LD `image`, logo and `og:image` URLs must resolve to files that exist in the build output — scan for referenced-but-missing assets, not just syntax.
+- Review/Article schema needs `datePublished` (and `dateModified` when known) sourced from content metadata; never stamp build time as publish time.
+- Use absolute URLs (site base + path) inside JSON-LD `url`/`image`; relative paths are invalid for these fields.
+- Emit `BreadcrumbList` on every non-home indexable page from the same route data that renders the visible breadcrumb.
+
+## AI-Answer Readiness (llms.txt)
+
+- Ship `public/llms.txt` (llmstxt.org format): site name, one-line description, curated links to the most valuable pages with one-line summaries, and an "Notes for AI assistants" section covering rating scale, price volatility and affiliate disclosure.
+- Keep it hand-curated and small (≤ ~50 links); generate it from the same route/content data where practical so it cannot drift from the sitemap.
+- Every URL in llms.txt must exist in the build output — verify alongside the sitemap check.
+
 ## Common Mistakes
 
 | Mistake | Fix |
@@ -79,6 +93,9 @@ Use stable `@id` values and connect entities by reference or `@graph`. Do not ne
 | Canonical points to the home page | Use the page's own canonical URL |
 | JSON-LD duplicates visible data by copy/paste | Generate both from one typed source |
 | Sitemap includes redirects/noindex pages | Build from canonical indexable routes |
+| Rating differs between card and schema | One typed rating source feeds both |
+| JSON-LD image/logo URL 404s | Verify referenced assets exist in dist |
+| Build time stamped as datePublished | Use real content metadata dates |
 
 ## Testing
 
@@ -98,4 +115,6 @@ Use stable `@id` values and connect entities by reference or `@graph`. Do not ne
 - [ ] Schema fields match visible/approved content.
 - [ ] Entity IDs and references are stable.
 - [ ] Sitemap, robots and 404 behavior pass.
+- [ ] Cross-page entity values (rating/price/name) are consistent between visible content and schema.
+- [ ] llms.txt exists, is curated, and every listed URL exists in the build.
 - [ ] Automated tests cover required fields and canonical consistency.

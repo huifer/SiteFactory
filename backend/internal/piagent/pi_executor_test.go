@@ -79,3 +79,16 @@ func TestParseChecksReturnsExecutableCommandsOnly(t *testing.T) {
 		t.Fatalf("acceptance = %#v", acceptance)
 	}
 }
+
+func TestApplyFileChangesRejectsEmptyContent(t *testing.T) {
+	dir := t.TempDir()
+	e := NewPiExecutor(nil, 1, nil, dir)
+	err := e.applyFileChanges(dir, []FileChange{{Path: "src/app.ts", Operation: "create", Content: "   "}})
+	if err == nil {
+		t.Fatal("empty content must be rejected, not truncate the file to 0 bytes")
+	}
+	// A real body still applies.
+	if err := e.applyFileChanges(dir, []FileChange{{Path: "src/app.ts", Operation: "create", Content: "console.log(1)\n"}}); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -283,32 +283,6 @@ func runEval(set *rules.Set, st *store.Store, args []string) error {
 func mustArg(args []string, name string) string { v, _ := valueArg(args, name); return v }
 func mustJSON(v any) []byte                     { b, _ := json.Marshal(v); return b }
 func ptr(v float64) *float64                    { return &v }
-func tldScore(t string) *float64 {
-	v := 40.
-	if t == ".com" {
-		v = 100
-	}
-	if t == ".io" {
-		v = 85
-	}
-	if t == ".de" {
-		v = 80
-	}
-	return &v
-}
-func historyScore(s string) *float64 {
-	v := 70.
-	if s == "clean" {
-		v = 95
-	}
-	if s == "spam_risk" {
-		v = 30
-	}
-	if s == "penalty" {
-		v = 5
-	}
-	return &v
-}
 func inputFromEvidence(st *store.Store, subject string, id int64) *scoring.Input {
 	in := &scoring.Input{}
 	ev, _ := st.ListEvidence(subject, id)
@@ -406,18 +380,13 @@ func computeScores(st *store.Store, set *rules.Set, project *store.Project, prod
 	if siteIn.OperationalScore != nil {
 		in.OperationalScore = siteIn.OperationalScore
 	}
-	in.SemanticFit = ptr(75)
-	in.BrandScore = ptr(75)
-	in.SpellScore = ptr(75)
-	in.SeoTopicFit = ptr(70)
-	in.ExtensibilityScore = ptr(70)
-	in.TLDScore = tldScore(domain.TLD)
-	in.HistoryClean = historyScore(domain.HistoryStatus)
+	in.TLDScore = ptr(scoring.TLDScore(domain.TLD))
+	in.HistoryClean = ptr(scoring.HistoryCleanScore(domain.HistoryStatus))
 	pScore := scoring.Score(&set.Product, in)
 	dScore := scoring.Score(&set.Domain, in)
 	sScore := scoring.Score(&set.Site, in)
 	final := scoring.FinalScore(pScore.Score, dScore.Score, sScore.Score, &set.Matching)
-	hasKW := len(pScore.Missing) == 0
+	hasKW, _ := st.HasVerifiedKeywords(product.ID)
 	gates := scoring.RunGates(set.Gates.Gates, scoring.GateInput{HasProduct: true, BusinessModel: product.BusinessModel, DomainOwnership: domain.Ownership, DomainRegistered: domain.Registered != 0, TrademarkRisk: domain.TrademarkRisk != 0, HistoryStatus: domain.HistoryStatus, SpellScore: in.SpellScore, ExpectedMarket: domain.ExpectedMarket, ProjectMarket: project.Market, HasVerifiedKW: hasKW})
 	decision, reasons := scoring.Decide(gates)
 	return scoreSummary{product: &pScore, domain: &dScore, site: &sScore, final: final, input: in, gates: gates, decision: decision, reasons: reasons}
@@ -490,10 +459,9 @@ func runTasks(set *rules.Set, st *store.Store, args []string) error {
 	if err != nil {
 		return err
 	}
-	for i := range tasks {
-		if err := st.CreateTask(&tasks[i]); err != nil {
-			return err
-		}
+	tasks, err = planner.SyncTasks(st, tasks)
+	if err != nil {
+		return err
 	}
 	return printJSON(map[string]any{"directory": dir, "tasks": tasks})
 }
@@ -519,10 +487,9 @@ func runBuild(st *store.Store, args []string) error {
 	if err != nil {
 		return err
 	}
-	for i := range tasks {
-		if err := st.CreateTask(&tasks[i]); err != nil {
-			return err
-		}
+	tasks, err = planner.SyncTasks(st, tasks)
+	if err != nil {
+		return err
 	}
 	return printJSON(map[string]any{"status": "created", "directory": dir, "tasks": tasks})
 }
@@ -557,10 +524,9 @@ func runPipeline(set *rules.Set, st *store.Store, args []string) error {
 	if err != nil {
 		return err
 	}
-	for i := range tasks {
-		if err := st.CreateTask(&tasks[i]); err != nil {
-			return err
-		}
+	tasks, err = planner.SyncTasks(st, tasks)
+	if err != nil {
+		return err
 	}
 	return printJSON(map[string]any{"status": "created", "plan": planPath, "task_directory": taskDir, "tasks": tasks})
 }

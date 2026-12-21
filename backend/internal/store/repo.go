@@ -2,6 +2,8 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
+	"fmt"
 	"strings"
 )
 
@@ -340,6 +342,12 @@ func (s *Store) UpdateTask(t *AgentTask) error {
 	return err
 }
 
+// UpdateTaskPrompt refreshes a pending task's definition without touching its status or result.
+func (s *Store) UpdateTaskPrompt(t *AgentTask) error {
+	_, err := s.DB.Exec(`UPDATE agent_tasks SET prompt=?,plan_dir=?,depends_on=?,priority=?,updated_at=? WHERE id=?`, t.Prompt, t.PlanDir, t.DependsOn, t.Priority, now(), t.ID)
+	return err
+}
+
 func (s *Store) ListTasks() ([]AgentTask, error) {
 	return s.listTasks(`SELECT id,project_id,kind,agent,title,prompt,status,result,skill,phase,task_key,priority,depends_on,plan_dir,created_at,updated_at FROM agent_tasks ORDER BY id DESC`)
 }
@@ -368,4 +376,62 @@ func (s *Store) listTasks(query string, args ...any) ([]AgentTask, error) {
 func (s *Store) LogTask(taskID int64, level, msg string) error {
 	_, err := s.DB.Exec(`INSERT INTO execution_logs(task_id,level,message,created_at) VALUES(?,?,?,?)`, taskID, level, msg, now())
 	return err
+}
+
+// ---------- Keyword sets ----------
+
+// SaveKeywordSet replaces all keyword rows for a product with the given set.
+// Keywords are the VERIFIED keyword evidence the keywords_verified gate relies on.
+func (s *Store) SaveKeywordSet(productID int64, name string, keywords []Keyword) error {
+	if productID <= 0 {
+		return fmt.Errorf("product ID is required")
+	}
+	if len(keywords) == 0 {
+		return fmt.Errorf("keyword set is empty")
+	}
+	data, err := json.Marshal(keywords)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(`DELETE FROM keyword_sets WHERE product_id=?`, productID)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(`INSERT INTO keyword_sets(product_id,name,keywords,created_at) VALUES(?,?,?,?)`, productID, name, string(data), now())
+	return err
+}
+
+// ListKeywordSets returns keyword sets for a product, newest first.
+func (s *Store) ListKeywordSets(productID int64) ([]KeywordSet, error) {
+	rows, err := s.DB.Query(`SELECT id,product_id,name,keywords,created_at FROM keyword_sets WHERE product_id=? ORDER BY id DESC`, productID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []KeywordSet
+	for rows.Next() {
+		var k KeywordSet
+		if err := rows.Scan(&k.ID, &k.ProductID, &k.Name, &k.Keywords, &k.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
+}
+
+// HasVerifiedKeywords reports whether a product has at least one stored
+// keyword set with at least one keyword. This is the fact behind the
+// keywords_verified hard gate — product score completeness is NOT a proxy.
+func (s *Store) HasVerifiedKeywords(productID int64) (bool, int) {
+	sets, err := s.ListKeywordSets(productID)
+	if err != nil {
+		return false, 0
+	}
+	for _, set := range sets {
+		var keywords []Keyword
+		if err := json.Unmarshal([]byte(set.Keywords), &keywords); err == nil && len(keywords) > 0 {
+			return true, len(keywords)
+		}
+	}
+	return false, 0
 }

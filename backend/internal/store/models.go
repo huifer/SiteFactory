@@ -62,6 +62,14 @@ type Keyword struct {
 	Confidence float64 `json:"confidence"`
 }
 
+type KeywordSet struct {
+	ID        int64  `json:"id"`
+	ProductID int64  `json:"product_id"`
+	Name      string `json:"name"`
+	Keywords  string `json:"keywords"` // JSON array of Keyword
+	CreatedAt string `json:"created_at"`
+}
+
 type Evidence struct {
 	ID           int64   `json:"id"`
 	SubjectType  string  `json:"subject_type"`

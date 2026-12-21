@@ -10,6 +10,46 @@ import (
 	"sitefactory/internal/store"
 )
 
+// SyncTasks makes the database task rows idempotent for a generated DAG.
+// Existing rows with the same task_key are reused (pipeline contract: never
+// create duplicate task rows for the same task_key); new keys are inserted.
+// Completed/running rows are never requeued by a re-run.
+func SyncTasks(st *store.Store, tasks []store.AgentTask) ([]store.AgentTask, error) {
+	out := make([]store.AgentTask, 0, len(tasks))
+	for _, task := range tasks {
+		if task.TaskKey == "" {
+			if err := st.CreateTask(&task); err != nil {
+				return nil, err
+			}
+			out = append(out, task)
+			continue
+		}
+		existing, err := st.TaskByKey(task.ProjectID, task.TaskKey)
+		if err != nil {
+			return nil, err
+		}
+		if existing == nil {
+			if err := st.CreateTask(&task); err != nil {
+				return nil, err
+			}
+			out = append(out, task)
+			continue
+		}
+		// Re-run only requeues tasks that have not started yet; done/running/
+		// failed rows keep their state so the pipeline never loses history.
+		if existing.Status == "pending" {
+			existing.Prompt = task.Prompt
+			existing.PlanDir = task.PlanDir
+			existing.DependsOn = task.DependsOn
+			if err := st.UpdateTaskPrompt(existing); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, *existing)
+	}
+	return out, nil
+}
+
 // GenerateTaskPackage converts the task DAG into portable task files.
 func GenerateTaskPackage(projectID int64, planDir, outputDir string, stack StackDecision) (string, []store.AgentTask, error) {
 	if projectID <= 0 {

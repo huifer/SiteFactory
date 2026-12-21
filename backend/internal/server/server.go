@@ -55,6 +55,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/domains/{domain}/lookup", s.lookupDomain)
 	mux.HandleFunc("GET /api/v1/evidence/{subjectType}/{subjectID}", s.evidence)
 	mux.HandleFunc("POST /api/v1/research/keywords", s.researchKeywords)
+	mux.HandleFunc("POST /api/v1/products/{id}/keywords", s.importKeywords)
 	mux.HandleFunc("GET /api/v1/tasks", s.tasks)
 	mux.HandleFunc("GET /api/v1/projects/{id}/tasks", s.projectTasks)
 	mux.HandleFunc("POST /api/v1/projects/{id}/pipeline", s.startPipeline)
@@ -321,6 +322,51 @@ func (s *Server) researchKeywords(w http.ResponseWriter, r *http.Request) {
 	s.persistProviderEvidence(result, "product", req.ProductID)
 	writeJSON(w, statusForProvider(result), result)
 }
+
+// importKeywords stores a VERIFIED keyword set for a product from a JSON or
+// CSV body. This is the evidence path behind the keywords_verified hard gate.
+func (s *Server) importKeywords(w http.ResponseWriter, r *http.Request) {
+	productID, err := idParam(r)
+	if err != nil {
+		writeError(w, 400, err)
+		return
+	}
+	product, err := s.store.GetProduct(productID)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	if product == nil {
+		writeError(w, 404, errors.New("product not found"))
+		return
+	}
+	var keywords []store.Keyword
+	if err := decode(r, &keywords); err != nil {
+		writeError(w, 400, err)
+		return
+	}
+	if len(keywords) == 0 {
+		writeError(w, 400, errors.New("keyword set is empty"))
+		return
+	}
+	for i := range keywords {
+		if keywords[i].Keyword == "" {
+			writeError(w, 400, errors.New("keyword entry missing keyword"))
+			return
+		}
+		if keywords[i].Source == "" {
+			keywords[i].Source = "manual-import"
+		}
+		if keywords[i].Confidence == 0 {
+			keywords[i].Confidence = 1
+		}
+	}
+	if err := s.store.SaveKeywordSet(productID, "api-import", keywords); err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	writeJSON(w, 201, map[string]any{"product_id": productID, "keywords": len(keywords)})
+}
 func (s *Server) performance(w http.ResponseWriter, r *http.Request) {
 	id, err := idParam(r)
 	if err != nil {
@@ -466,11 +512,10 @@ func (s *Server) startPipeline(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, err)
 		return
 	}
-	for i := range tasks {
-		if err := s.store.CreateTask(&tasks[i]); err != nil {
-			writeError(w, 500, err)
-			return
-		}
+	tasks, err = planner.SyncTasks(s.store, tasks)
+	if err != nil {
+		writeError(w, 500, err)
+		return
 	}
 	if project.Status == lifecycle.Approved {
 		_, _ = s.store.TransitionProject(projectID, lifecycle.Building, "website pipeline created", "pipeline")
@@ -491,8 +536,51 @@ func readStackDecision(planDir string) (planner.StackDecision, error) {
 }
 
 func (s *Server) pipelineScore(project *store.Project, product *store.Product, domain *store.Domain) float64 {
+	in := s.evidenceInput("product", product.ID)
+	// merge site-type evidence (attached to project) when present
+	siteIn := s.evidenceInput("site", project.ID)
+	mergeSiteEvidence(in, siteIn)
+	// Only deterministic derived metrics are filled from the domain record.
+	// Judgment metrics (semantic fit, brand score, ...) must come from stored
+	// evidence; missing ones stay MISSING so the result is honestly INCOMPLETE.
+	in.TLDScore = floatPtr(scoring.TLDScore(domain.TLD))
+	in.HistoryClean = floatPtr(scoring.HistoryCleanScore(domain.HistoryStatus))
+	return scoring.FinalScore(scoring.Score(&s.rules.Product, in).Score, scoring.Score(&s.rules.Domain, in).Score, scoring.Score(&s.rules.Site, in).Score, &s.rules.Matching)
+}
+
+func mergeSiteEvidence(in, siteIn *scoring.Input) {
+	if siteIn.ValidationScore != nil {
+		in.ValidationScore = siteIn.ValidationScore
+	}
+	if siteIn.KeywordCoverage != nil {
+		in.KeywordCoverage = siteIn.KeywordCoverage
+	}
+	if siteIn.IntentClarity != nil {
+		in.IntentClarity = siteIn.IntentClarity
+	}
+	if siteIn.LaunchPageCount != nil {
+		in.LaunchPageCount = siteIn.LaunchPageCount
+	}
+	if siteIn.MonetizationScore != nil {
+		in.MonetizationScore = siteIn.MonetizationScore
+	}
+	if siteIn.DifferentiationScore != nil {
+		in.DifferentiationScore = siteIn.DifferentiationScore
+	}
+	if siteIn.TechScore != nil {
+		in.TechScore = siteIn.TechScore
+	}
+	if siteIn.OperationalScore != nil {
+		in.OperationalScore = siteIn.OperationalScore
+	}
+}
+
+// evidenceInput maps stored evidence rows onto a scoring Input. Values that
+// fail to parse are skipped, never invented; trend_direction is the only
+// string metric.
+func (s *Server) evidenceInput(subject string, id int64) *scoring.Input {
 	in := &scoring.Input{}
-	for _, e := range s.mustEvidence("product", product.ID) {
+	for _, e := range s.mustEvidence(subject, id) {
 		value, err := strconv.ParseFloat(e.Value, 64)
 		if err != nil {
 			if e.Metric == "trend_direction" {
@@ -524,11 +612,35 @@ func (s *Server) pipelineScore(project *store.Project, product *store.Product, d
 			in.MarketCountries = &value
 		case "payback_months":
 			in.PaybackMonths = &value
+		case "validation_score":
+			in.ValidationScore = &value
+		case "keyword_coverage":
+			in.KeywordCoverage = &value
+		case "intent_clarity":
+			in.IntentClarity = &value
+		case "launch_page_count":
+			in.LaunchPageCount = &value
+		case "monetization_score":
+			in.MonetizationScore = &value
+		case "differentiation_score":
+			in.DifferentiationScore = &value
+		case "tech_score":
+			in.TechScore = &value
+		case "operational_score":
+			in.OperationalScore = &value
+		case "semantic_fit":
+			in.SemanticFit = &value
+		case "brand_score":
+			in.BrandScore = &value
+		case "spell_score":
+			in.SpellScore = &value
+		case "seo_topic_fit":
+			in.SeoTopicFit = &value
+		case "extensibility_score":
+			in.ExtensibilityScore = &value
 		}
 	}
-	in.SemanticFit, in.BrandScore, in.SpellScore, in.SeoTopicFit, in.ExtensibilityScore = floatPtr(75), floatPtr(75), floatPtr(75), floatPtr(70), floatPtr(70)
-	in.TLDScore, in.HistoryClean = floatPtr(75), floatPtr(75)
-	return scoring.FinalScore(scoring.Score(&s.rules.Product, in).Score, scoring.Score(&s.rules.Domain, in).Score, scoring.Score(&s.rules.Site, in).Score, &s.rules.Matching)
+	return in
 }
 
 func (s *Server) mustEvidence(subject string, id int64) []store.Evidence {
@@ -662,6 +774,8 @@ paths:
     post: {summary: Run configured RDAP/Wayback provider, responses: {"200": {description: OK}}}
   /api/v1/research/keywords:
     post: {summary: Run configured keyword provider, responses: {"200": {description: OK}}}
+  /api/v1/products/{id}/keywords:
+    post: {summary: Store a VERIFIED keyword set for a product (keywords_verified gate evidence), responses: {"201": {description: Created}}}
   /api/v1/score/{kind}:
     post: {summary: Run deterministic product/domain/site score, responses: {"200": {description: OK}}}
   /api/v1/gates:

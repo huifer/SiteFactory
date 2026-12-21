@@ -1,7 +1,7 @@
 SHELL := /bin/sh
 ROOT := $(CURDIR)
 
-.PHONY: test build build-web check run-api backup openapi clean
+.PHONY: test build build-web check run-api backup openapi clean placeholders
 
 test:
 	cd backend && go test ./...
@@ -18,6 +18,11 @@ check: test build-web portability
 
 portability:
 	./scripts/check-portability.sh
+
+# Scan a built SiteFactory workspace for launch-blocking placeholders.
+# Usage: make placeholders SITE=workspaces/project-1/dist
+placeholders:
+	python3 scripts/check-placeholders.py $(or $(SITE),workspaces/project-1/dist)
 
 run-api: build
 	SITEFACTORY_ROOT=$(ROOT) SITEFACTORY_DB_PATH=$(ROOT)/data/sitefactory.db SITEFACTORY_RULES_DIR=$(ROOT)/backend/rules ./bin/sitefactory serve

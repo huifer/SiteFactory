@@ -65,48 +65,15 @@ type DomainMini struct {
 }
 
 // domainToInput builds scoring.Input from domain record for domain-score engine.
+// Only deterministic derived metrics are filled (TLD + history). Judgment
+// metrics (semantic fit, brand score, ...) must come from stored evidence;
+// leaving them nil keeps the result INCOMPLETE instead of inventing values.
 func domainToInput(d DomainMini) *Input {
+	tld := TLDScore(d.TLD)
+	history := HistoryCleanScore(d.HistoryStatus)
 	return &Input{
-		SemanticFit:        floatPtr(85), // 默认
-		BrandScore:         floatPtr(75),
-		SpellScore:         floatPtr(80),
-		SeoTopicFit:        floatPtr(75),
-		ExtensibilityScore: floatPtr(70),
-		TLDScore:           tldScore(d.TLD),
-		HistoryClean:       historyClean(d.HistoryStatus),
-	}
-}
-
-// If domain.AIAnalysis has structured scores, parse them. For MVP use defaults.
-func floatPtr(v float64) *float64 { return &v }
-
-func tldScore(tld string) *float64 {
-	switch tld {
-	case ".com":
-		return floatPtr(100)
-	case ".io":
-		return floatPtr(85)
-	case ".de":
-		return floatPtr(80)
-	case ".cc", ".co", ".net":
-		return floatPtr(55)
-	default:
-		return floatPtr(40)
-	}
-}
-
-func historyClean(status string) *float64 {
-	switch status {
-	case "clean":
-		return floatPtr(95)
-	case "unchecked":
-		return floatPtr(70)
-	case "spam_risk":
-		return floatPtr(30)
-	case "penalty":
-		return floatPtr(5)
-	default:
-		return floatPtr(70)
+		TLDScore:     &tld,
+		HistoryClean: &history,
 	}
 }
 

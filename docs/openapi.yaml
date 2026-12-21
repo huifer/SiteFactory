@@ -24,6 +24,8 @@ paths:
     post: {summary: Run configured RDAP/Wayback provider, responses: {"200": {description: OK}}}
   /api/v1/research/keywords:
     post: {summary: Run configured keyword provider, responses: {"200": {description: OK}}}
+  /api/v1/products/{id}/keywords:
+    post: {summary: Store a VERIFIED keyword set for a product (keywords_verified gate evidence), responses: {"201": {description: Created}}}
   /api/v1/score/{kind}:
     post: {summary: Run deterministic product/domain/site score, responses: {"200": {description: OK}}}
   /api/v1/gates:
