@@ -68,6 +68,32 @@ export interface PipelineResponse {
   tasks: AgentTask[]
 }
 
+export interface EvaluationRow {
+  id: number
+  project_id: number
+  product_id: number
+  domain_id: number
+  rules_version: string
+  product_score: number
+  domain_score: number
+  site_score: number
+  final_score: number
+  verdict: string
+  created_at: string
+  project_name: string
+  project_status: string
+}
+
+export interface MatchRow {
+  product_id: number
+  product_name: string
+  domain_id: number
+  domain: string
+  domain_score: number
+  match_score: number
+  explanation: string
+}
+
 const base = import.meta.env.VITE_API_BASE ?? '/api'
 const apiRoot = base.endsWith('/api') ? base : `${base}/api`
 
@@ -91,6 +117,9 @@ export const api = {
   listDomains: () => request<Domain[]>('/v1/domains'),
   importDomains: (domains: string[]) => request<{ inserted: number }>('/v1/domains/import', { method: 'POST', body: JSON.stringify({ domains }) }),
   listTasks: () => request<AgentTask[]>('/v1/tasks'),
+  listEvaluations: () => request<EvaluationRow[]>('/v1/evaluations'),
+  evaluationDetail: (id: number) => request<EvaluationRow & { detail: string }>(`/v1/evaluations/${id}`),
+  matchMatrix: () => request<{ matches: MatchRow[]; count: number }>('/v1/match'),
   listProjectTasks: (projectId: number) => request<AgentTask[]>(`/v1/projects/${projectId}/tasks`),
   startPipeline: (projectId: number, payload: { product_id: number; domain_id: number; output_dir?: string; stack?: string }) => request<PipelineResponse>(`/v1/projects/${projectId}/pipeline`, { method: 'POST', body: JSON.stringify(payload) }),
   runTask: (id: number) => request<{ status: string; task_id: number }>(`/v1/tasks/${id}/run`, { method: 'POST' }),

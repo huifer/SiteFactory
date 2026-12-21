@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { Search, Download, FileText, AlertTriangle, CheckCircle, XCircle, Plus, ArrowRight } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Search, Download, AlertTriangle, CheckCircle, XCircle, ArrowRight } from 'lucide-react'
+import { api, type EvaluationRow } from '../lib/api'
 import { Card, CardHeader, CardBody } from '../components/ui/Card'
 import { Badge } from '../components/ui/Badge'
 import { Input } from '../components/ui/Input'
@@ -8,13 +9,34 @@ import { Button } from '../components/ui/Button'
 import { Modal } from '../components/ui/Modal'
 import { Progress } from '../components/ui/Progress'
 
-const mockEvaluations = [
-  { id: 1, project: 'Everclaw Pet Reviews', product: 'Automatic Cat Litter Box', domain: 'everclaw.com', pScore: 88.4, dScore: 94, sScore: 94.5, final: 91.2, verdict: 'GO', status: 'launched', gates: 0, warns: 0, date: '2026-01-10' },
-  { id: 2, project: 'DynMeow Tech', product: 'Smart Cat Feeder', domain: 'dynmeow.com', pScore: 82.0, dScore: 89, sScore: 85.0, final: 84.5, verdict: 'GO', status: 'approved', gates: 0, warns: 1, date: '2026-01-12' },
-  { id: 3, project: 'RunTooBuy Guides', product: 'Budget Robot Vacuum', domain: 'runtoobuy.com', pScore: 71.5, dScore: 65, sScore: 70.0, final: 69.2, verdict: 'CONDITIONAL', status: 'research', gates: 0, warns: 2, date: '2026-01-14' },
-  { id: 4, project: 'FocusedNext', product: 'Pomodoro SaaS', domain: 'focusednext.com', pScore: 42.0, dScore: 82, sScore: 55.0, final: 54.1, verdict: 'NO_GO', status: 'killed', gates: 2, warns: 1, date: '2026-01-08' },
-  { id: 5, project: 'RealTimeWorld AI', product: 'AI News Aggregator', domain: 'realtimeworld.ai', pScore: 91.0, dScore: 95, sScore: 92.0, final: 92.3, verdict: 'GO', status: 'launched', gates: 0, warns: 0, date: '2026-01-05' },
-]
+interface EvaluationDetail extends EvaluationRow {
+  detail: string
+}
+
+interface ScoreDimension {
+  id: string
+  weight: number
+  score: number
+  status: string
+  metrics: Array<{ id: string; label: string; raw: number | null; score: number; weight: number; status: string }>
+}
+
+interface GateResult {
+  id: string
+  label: string
+  severity: string
+  status: string
+  detail: string
+}
+
+interface ParsedDetail {
+  decision?: string
+  reasons?: string[] | null
+  product?: { score: number; dimensions?: ScoreDimension[]; missing?: string[]; status?: string }
+  domain?: { score: number; dimensions?: ScoreDimension[]; missing?: string[]; status?: string }
+  site?: { score: number; dimensions?: ScoreDimension[]; missing?: string[]; status?: string }
+  gates?: GateResult[]
+}
 
 const verdictConfig = {
   GO: { label: '通过', className: 'badge-success', icon: CheckCircle },
@@ -22,24 +44,48 @@ const verdictConfig = {
   NO_GO: { label: '不通过', className: 'badge-danger', icon: XCircle },
 }
 
-const statusConfig = {
+const statusConfig: Record<string, { label: string; className: string }> = {
   idea: { label: '构想', className: 'badge-neutral' },
   research: { label: '研究中', className: 'badge-info' },
   approved: { label: '已批准', className: 'badge-success' },
   building: { label: '建设中', className: 'badge-warning' },
   launched: { label: '已上线', className: 'badge-success' },
+  growth: { label: '增长中', className: 'badge-success' },
+  scale: { label: '规模化', className: 'badge-success' },
+  hold: { label: '搁置', className: 'badge-warning' },
   killed: { label: '已停止', className: 'badge-danger' },
+}
+
+function parseDetail(raw: string): ParsedDetail {
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return {}
+  }
 }
 
 export default function Evaluation() {
   const [search, setSearch] = useState('')
   const [verdictFilter, setVerdictFilter] = useState('all')
-  const [showDetail, setShowDetail] = useState<any>(null)
+  const [showDetail, setShowDetail] = useState<EvaluationDetail | null>(null)
+  const [evaluations, setEvaluations] = useState<EvaluationRow[]>([])
+  const [apiError, setApiError] = useState('')
 
-  const filtered = mockEvaluations.filter(e => {
-    const matchesSearch = e.project.toLowerCase().includes(search.toLowerCase()) ||
-      e.product.toLowerCase().includes(search.toLowerCase()) ||
-      e.domain.toLowerCase().includes(search.toLowerCase())
+  useEffect(() => {
+    api.listEvaluations().then((items: EvaluationRow[]) => { setEvaluations(items); setApiError('') }).catch((error: Error) => setApiError(error.message))
+  }, [])
+
+  const openDetail = async (row: EvaluationRow) => {
+    try {
+      const full = await api.evaluationDetail(row.id)
+      setShowDetail(full as EvaluationDetail)
+    } catch (error) {
+      setApiError((error as Error).message)
+    }
+  }
+
+  const filtered = evaluations.filter(e => {
+    const matchesSearch = e.project_name.toLowerCase().includes(search.toLowerCase())
     const matchesVerdict = verdictFilter === 'all' || e.verdict === verdictFilter
     return matchesSearch && matchesVerdict
   })
@@ -49,11 +95,11 @@ export default function Evaluation() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-text-primary">Site Evaluation</h1>
-          <p className="text-text-secondary text-sm">统一上站审核 · 评分明细 · 硬性门槛裁决</p>
+          <p className="text-text-secondary text-sm">统一上站审核 · 评分明细 · 硬性门槛裁决（全部来自存储的确定性评估记录）</p>
+          {apiError && <p className="text-xs text-warning-600 mt-1">API 暂不可用：{apiError}</p>}
         </div>
         <div className="flex gap-2">
-          <Button variant="secondary"><Download size={16} /> 批量导出报告</Button>
-          <Button><Plus size={16} /> 新建评审</Button>
+          <Button variant="secondary" onClick={() => api.listEvaluations().then(setEvaluations).catch((e: Error) => setApiError(e.message))}><Download size={16} /> 刷新</Button>
         </div>
       </div>
 
@@ -62,52 +108,50 @@ export default function Evaluation() {
           <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
             <div className="relative flex-1 max-w-md">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-text-tertiary" size={16} />
-              <Input placeholder="搜索项目、产品、域名..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
+              <Input placeholder="搜索项目..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
             </div>
             <Select value={verdictFilter} onChange={e => setVerdictFilter(e.target.value)} options={[
               {value:'all',label:'全部结论'},{value:'GO',label:'通过'},{value:'CONDITIONAL',label:'有条件'},{value:'NO_GO',label:'不通过'}]} className="w-40" />
           </div>
         </CardHeader>
         <CardBody className="p-0">
+          {filtered.length === 0 ? (
+            <div className="p-8 text-center text-text-tertiary text-sm">
+              {evaluations.length === 0 ? '暂无评估记录。运行 CLI：sitefactory eval --project ID --product ID --domain ID' : '没有匹配的评估记录'}
+            </div>
+          ) : (
           <div className="table-container">
             <table className="table">
               <thead>
                 <tr>
                   <th>项目</th>
-                  <th className="w-40">产品</th>
-                  <th className="w-36">域名</th>
                   <th className="w-24">产品分</th>
                   <th className="w-24">域名分</th>
                   <th className="w-24">站点分</th>
                   <th className="w-28">综合分</th>
                   <th className="w-28">结论</th>
                   <th className="w-28">状态</th>
-                  <th className="w-28">门槛</th>
-                  <th className="w-28">日期</th>
-                  <th className="w-36">操作</th>
+                  <th className="w-36">日期</th>
+                  <th className="w-24">操作</th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.map(e => {
-                  const vc = verdictConfig[e.verdict as keyof typeof verdictConfig]
-                  const sc = statusConfig[e.status as keyof typeof statusConfig]
+                  const vc = verdictConfig[e.verdict as keyof typeof verdictConfig] ?? { label: e.verdict, className: 'badge-neutral', icon: AlertTriangle }
+                  const sc = statusConfig[e.project_status] ?? { label: e.project_status, className: 'badge-neutral' }
                   return (
-                    <tr key={e.id} className="cursor-pointer hover:bg-brand-50/50" onClick={() => setShowDetail(e)}>
-                      <td className="font-medium">{e.project}</td>
-                      <td className="text-text-secondary truncate max-w-[160px]">{e.product}</td>
-                      <td className="font-mono">{e.domain}</td>
-                      <td className="font-mono font-semibold text-brand-600">{e.pScore}</td>
-                      <td className="font-mono font-semibold text-blue-600">{e.dScore}</td>
-                      <td className="font-mono font-semibold text-purple-600">{e.sScore}</td>
-                      <td className="font-mono font-bold text-xl text-text-primary">{e.final}</td>
+                    <tr key={e.id} className="cursor-pointer hover:bg-brand-50/50" onClick={() => openDetail(e)}>
+                      <td className="font-medium">{e.project_name}</td>
+                      <td className="font-mono font-semibold text-brand-600">{e.product_score}</td>
+                      <td className="font-mono font-semibold text-blue-600">{e.domain_score}</td>
+                      <td className="font-mono font-semibold text-purple-600">{e.site_score}</td>
+                      <td className="font-mono font-bold text-xl text-text-primary">{e.final_score}</td>
                       <td><Badge className={vc.className}><vc.icon size={10} className="mr-1" />{vc.label}</Badge></td>
                       <td><Badge className={sc.className}>{sc.label}</Badge></td>
-                      <td className="font-mono text-text-secondary">{e.gates}B / {e.warns}W</td>
-                      <td>{e.date}</td>
+                      <td>{e.created_at.slice(0, 10)}</td>
                       <td>
                         <div className="flex items-center gap-1">
-                          <Button variant="ghost" size="sm" onClick={(ev)=>{ev.stopPropagation();setShowDetail(e)}}>详情</Button>
-                          <Button variant="ghost" size="sm"><FileText size={14} /></Button>
+                          <Button variant="ghost" size="sm" onClick={(ev)=>{ev.stopPropagation();openDetail(e)}}>详情</Button>
                         </div>
                       </td>
                     </tr>
@@ -116,6 +160,7 @@ export default function Evaluation() {
               </tbody>
             </table>
           </div>
+          )}
         </CardBody>
       </Card>
 
@@ -124,72 +169,83 @@ export default function Evaluation() {
   )
 }
 
-function EvaluationDetailModal({ show, onClose, evaluation }: any) {
+function EvaluationDetailModal({ show, onClose, evaluation }: { show: boolean; onClose: () => void; evaluation: EvaluationDetail | null }) {
   if (!show || !evaluation) return null
-
-  const vc = verdictConfig[evaluation.verdict as keyof typeof verdictConfig]
-  const dimensions = [
-    { name: '商业价值', weight: 20, score: 86 },
-    { name: '搜索需求', weight: 20, score: 88 },
-    { name: '竞争难度', weight: 15, score: 83 },
-    { name: '产品可行性', weight: 15, score: 80 },
-    { name: '内容扩展性', weight: 10, score: 85 },
-    { name: '市场空间', weight: 10, score: 75 },
-    { name: '收益可行性', weight: 10, score: 70 },
-  ]
+  const parsed = parseDetail(evaluation.detail)
+  const vc = verdictConfig[evaluation.verdict as keyof typeof verdictConfig] ?? { label: evaluation.verdict, className: 'badge-neutral', icon: AlertTriangle }
 
   return (
-    <Modal open={show} onClose={onClose} title={`评审详情: ${evaluation.project}`} size="xl">
+    <Modal open={show} onClose={onClose} title={`评审详情: ${evaluation.project_name}`} size="xl">
       <div className="space-y-6">
         <div className="grid gap-4 md:grid-cols-4">
-          <ScoreCard label="Product Score" value={evaluation.pScore} color="text-brand-600" />
-          <ScoreCard label="Domain Score" value={evaluation.dScore} color="text-blue-600" />
-          <ScoreCard label="Site Score" value={evaluation.sScore} color="text-purple-600" />
-          <ScoreCard label="Final Score" value={evaluation.final} color="text-text-primary" large />
+          <ScoreCard label="Product Score" value={evaluation.product_score} color="text-brand-600" />
+          <ScoreCard label="Domain Score" value={evaluation.domain_score} color="text-blue-600" />
+          <ScoreCard label="Site Score" value={evaluation.site_score} color="text-purple-600" />
+          <ScoreCard label="Final Score" value={evaluation.final_score} color="text-text-primary" large />
         </div>
 
         <div className="flex items-center gap-3 p-4 bg-surface-secondary rounded-lg">
           <Badge className={vc.className}><vc.icon size={12} className="mr-1" />{vc.label}</Badge>
-          <span className="text-sm text-text-secondary">规则版本: rules-v1-a1b2c3d4 | 评审时间: {evaluation.date} 14:30</span>
+          <span className="text-sm text-text-secondary">规则版本: {evaluation.rules_version} | 评审时间: {evaluation.created_at}</span>
         </div>
+
+        {(parsed.reasons ?? []).length > 0 && (
+          <Card>
+            <CardHeader><h3 className="font-semibold">裁决原因</h3></CardHeader>
+            <CardBody>
+              <ul className="space-y-1 text-sm text-text-secondary">
+                {(parsed.reasons ?? []).map((r, i) => <li key={i}>{r}</li>)}
+              </ul>
+            </CardBody>
+          </Card>
+        )}
 
         <div className="grid gap-6 md:grid-cols-2">
-          <Card>
-            <CardHeader><h3 className="font-semibold">Product Score 维度明细</h3></CardHeader>
-            <CardBody>
-              <div className="space-y-3">
-                {dimensions.map(d => (
-                  <Progress key={d.name} label={d.name} value={d.score} weight={d.weight} />
-                ))}
-              </div>
-            </CardBody>
-          </Card>
-
-          <Card>
-            <CardHeader><h3 className="font-semibold">硬性门槛检查</h3></CardHeader>
-            <CardBody>
-              <div className="space-y-2">
-                <GateRow label="有明确产品/用户需求" status="PASS" severity="BLOCK" detail="项目已关联产品: Automatic Cat Litter Box" />
-                <GateRow label="有可行商业模式" status="PASS" severity="BLOCK" detail="商业模式: Affiliate" />
-                <GateRow label="域名已注册且自有可控" status="PASS" severity="BLOCK" detail="域名自有且已注册" />
-                <GateRow label="无重大商标冲突" status="PASS" severity="BLOCK" detail="无商标风险标记" />
-                <GateRow label="无历史垃圾站风险" status="PASS" severity="WARN" detail="历史状态: clean" />
-                <GateRow label="无严重拼写歧义" status="PASS" severity="WARN" detail="拼写分: 90" />
-                <GateRow label="域名与目标市场/语言匹配" status="PASS" severity="WARN" detail="市场匹配: Global → US" />
-                <GateRow label="关键词数据存在" status="PASS" severity="BLOCK" detail="存在 VERIFIED 搜索量证据" />
-              </div>
-            </CardBody>
-          </Card>
+          <DimensionCard title="Product Score 维度明细" section={parsed.product} />
+          <DimensionCard title="Domain Score 维度明细" section={parsed.domain} />
         </div>
+
+        <Card>
+          <CardHeader><h3 className="font-semibold">硬性门槛检查</h3></CardHeader>
+          <CardBody>
+            <div className="space-y-2">
+              {(parsed.gates ?? []).map(g => (
+                <GateRow key={g.id} label={g.label} status={g.status} severity={g.severity} detail={g.detail} />
+              ))}
+              {(parsed.gates ?? []).length === 0 && <p className="text-sm text-text-tertiary">该评估记录未存储门槛明细（旧版本记录）</p>}
+            </div>
+          </CardBody>
+        </Card>
 
         <div className="flex justify-end gap-3 pt-4 border-t border-border-default">
           <Button variant="secondary" onClick={onClose}>关闭</Button>
-          <Button variant="secondary"><FileText size={16} /> 导出 Markdown</Button>
-          <Button variant="secondary"><FileText size={16} /> 导出 JSON</Button>
           {evaluation.verdict === 'GO' && <Button><ArrowRight size={16} /> 生成规划包</Button>}
         </div>
       </div>
     </Modal>
+  )
+}
+
+function DimensionCard({ title, section }: { title: string; section?: ParsedDetail['product'] }) {
+  const dimensions = section?.dimensions ?? []
+  return (
+    <Card>
+      <CardHeader><h3 className="font-semibold">{title}</h3></CardHeader>
+      <CardBody>
+        {dimensions.length === 0 ? (
+          <p className="text-sm text-text-tertiary">无维度明细</p>
+        ) : (
+          <div className="space-y-3">
+            {dimensions.map(d => (
+              <Progress key={d.id} label={d.id} value={d.score} weight={d.weight} />
+            ))}
+            {(section?.missing ?? []).length > 0 && (
+              <p className="text-xs text-warning-600 pt-2">缺失指标（未编造）: {section!.missing!.join(', ')}</p>
+            )}
+          </div>
+        )}
+      </CardBody>
+    </Card>
   )
 }
 

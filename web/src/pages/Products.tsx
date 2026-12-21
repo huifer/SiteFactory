@@ -8,13 +8,6 @@ import { Select } from '../components/ui/Select'
 import { Button } from '../components/ui/Button'
 import { Modal } from '../components/ui/Modal'
 
-const mockProducts = [
-  { id: 1, name: 'Automatic Cat Litter Box', category: 'Pet Supplies', market: 'US', model: 'Affiliate', price: '$200-600', commission: '8%', status: 'researched', keywords: 'auto cat litter, self cleaning', score: 88 },
-  { id: 2, name: 'Smart Cat Feeder', category: 'Pet Tech', market: 'US', model: 'Affiliate', price: '$80-150', commission: '6%', status: 'approved', keywords: 'auto cat feeder, wifi feeder', score: 82 },
-  { id: 3, name: 'Budget Robot Vacuum', category: 'Home Appliances', market: 'Global', model: 'Affiliate', price: '$150-400', commission: '4%', status: 'candidate', keywords: 'robot vacuum, cheap robot vacuum', score: 71 },
-  { id: 4, name: 'Pomodoro SaaS', category: 'Productivity', market: 'US', model: 'SaaS', price: '$5/mo', commission: 'N/A', status: 'rejected', keywords: 'pomodoro timer, focus app', score: 42 },
-  { id: 5, name: 'AI News Aggregator', category: 'Tech', market: 'Global', model: 'Advertising', price: 'Free', commission: 'N/A', status: 'approved', keywords: 'ai news, tech news aggregator', score: 91 },
-]
 
 const statusConfig: Record<string, { label: string; className: string }> = {
   candidate: { label: '候选', className: 'badge-neutral' },
@@ -28,12 +21,12 @@ export default function Products() {
   const [statusFilter, setStatusFilter] = useState('all')
   const [showModal, setShowModal] = useState(false)
   const [editing, setEditing] = useState<any>(null)
-  const [products, setProducts] = useState(mockProducts)
+  const [products, setProducts] = useState<any[]>([])
   const [apiError, setApiError] = useState('')
 
   useEffect(() => {
     api.listProducts().then((items: APIProduct[]) => {
-      if (items.length > 0) setProducts(items.map(item => ({ ...item, market: item.target_market, model: item.business_model, price: '-', commission: item.commission_pct ? `${item.commission_pct}%` : '-', keywords: item.keywords, score: 0 })))
+      setProducts(items.map(item => ({ ...item, market: item.target_market, model: item.business_model, price: '-', commission: item.commission_pct ? `${item.commission_pct}%` : '-', keywords: item.keywords, score: 0 })))
     }).catch((error: Error) => setApiError(error.message))
   }, [])
 

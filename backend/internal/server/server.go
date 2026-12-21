@@ -57,6 +57,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/research/keywords", s.researchKeywords)
 	mux.HandleFunc("POST /api/v1/products/{id}/keywords", s.importKeywords)
 	mux.HandleFunc("GET /api/v1/tasks", s.tasks)
+	mux.HandleFunc("GET /api/v1/evaluations", s.evaluations)
+	mux.HandleFunc("GET /api/v1/evaluations/{id}", s.evaluationDetail)
+	mux.HandleFunc("GET /api/v1/match", s.matchMatrix)
 	mux.HandleFunc("GET /api/v1/projects/{id}/tasks", s.projectTasks)
 	mux.HandleFunc("POST /api/v1/projects/{id}/pipeline", s.startPipeline)
 	mux.HandleFunc("POST /api/v1/tasks/{id}/run", s.runTask)
@@ -444,6 +447,59 @@ func (s *Server) tasks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, v)
 }
 
+// evaluations lists all stored evaluations with project context.
+func (s *Server) evaluations(w http.ResponseWriter, r *http.Request) {
+	v, err := s.store.ListAllEvaluations()
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	writeJSON(w, 200, v)
+}
+
+// evaluationDetail returns one evaluation with its full scoring detail.
+func (s *Server) evaluationDetail(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		writeError(w, 400, err)
+		return
+	}
+	e, err := s.store.GetEvaluationDetail(id)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	if e == nil {
+		writeError(w, 404, errors.New("evaluation not found"))
+		return
+	}
+	writeJSON(w, 200, e)
+}
+
+// matchMatrix returns the deterministic product × domain matching matrix.
+func (s *Server) matchMatrix(w http.ResponseWriter, r *http.Request) {
+	products, err := s.store.ListProducts()
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	domains, err := s.store.ListDomains()
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	productMinis := make([]scoring.ProductMini, 0, len(products))
+	for _, p := range products {
+		productMinis = append(productMinis, scoring.ProductMini{ID: p.ID, Name: p.Name})
+	}
+	domainMinis := make([]scoring.DomainMini, 0, len(domains))
+	for _, d := range domains {
+		domainMinis = append(domainMinis, scoring.DomainMini{ID: d.ID, Domain: d.Domain, TLD: d.TLD, ExpectedMarket: d.ExpectedMarket, HistoryStatus: d.HistoryStatus, TrademarkRisk: d.TrademarkRisk, AIAnalysis: d.AIAnalysis})
+	}
+	results := scoring.MatchMatrix(productMinis, domainMinis, map[int64]float64{}, s.rules)
+	writeJSON(w, 200, map[string]any{"matches": results, "count": len(results)})
+}
+
 func (s *Server) startPipeline(w http.ResponseWriter, r *http.Request) {
 	projectID, err := idParam(r)
 	if err != nil {
@@ -776,6 +832,12 @@ paths:
     post: {summary: Run configured keyword provider, responses: {"200": {description: OK}}}
   /api/v1/products/{id}/keywords:
     post: {summary: Store a VERIFIED keyword set for a product (keywords_verified gate evidence), responses: {"201": {description: Created}}}
+  /api/v1/evaluations:
+    get: {summary: List all evaluations with project context, responses: {"200": {description: OK}}}
+  /api/v1/evaluations/{id}:
+    get: {summary: Get one evaluation with full scoring detail, responses: {"200": {description: OK}}}
+  /api/v1/match:
+    get: {summary: Deterministic product x domain matching matrix, responses: {"200": {description: OK}}}
   /api/v1/score/{kind}:
     post: {summary: Run deterministic product/domain/site score, responses: {"200": {description: OK}}}
   /api/v1/gates:

@@ -8,16 +8,6 @@ import { Select } from '../components/ui/Select'
 import { Button } from '../components/ui/Button'
 import { Modal } from '../components/ui/Modal'
 
-const mockDomains = [
-  { id: 1, domain: 'everclaw.com', registered: true, ownership: 'owned', tld: '.com', original_use: '未使用', history: 'clean', trademark: false, market: 'Global', brand: 88, notes: '宠物品牌延展空间大' },
-  { id: 2, domain: 'dynmeow.com', registered: true, ownership: 'owned', tld: '.com', original_use: '未使用', history: 'unchecked', trademark: false, market: 'Global', brand: 85, notes: '猫科技感强' },
-  { id: 3, domain: 'runtoobuy.com', registered: true, ownership: 'owned', tld: '.com', original_use: '购物导航', history: 'clean', trademark: false, market: 'Global', brand: 70, notes: '通用购物类' },
-  { id: 4, domain: 'tagme.cc', registered: true, ownership: 'owned', tld: '.cc', original_use: '工具站', history: 'unchecked', trademark: false, market: 'Global', brand: 60, notes: '标签/工具类' },
-  { id: 5, domain: 'focusednext.com', registered: true, ownership: 'owned', tld: '.com', original_use: '效率工具', history: 'clean', trademark: false, market: 'US', brand: 75, notes: '专注/效率' },
-  { id: 6, domain: 'realtimeworld.ai', registered: true, ownership: 'owned', tld: '.ai', original_use: 'AI资讯', history: 'unchecked', trademark: false, market: 'Global', brand: 80, notes: '实时世界/AI' },
-  { id: 7, domain: 'coopolit.com', registered: false, ownership: 'none', tld: '.com', original_use: '', history: 'unchecked', trademark: false, market: 'Global', brand: 0, notes: '待分析' },
-  { id: 8, domain: 'aboly.de', registered: false, ownership: 'none', tld: '.de', original_use: '', history: 'unchecked', trademark: false, market: 'DE', brand: 0, notes: '待分析' },
-]
 
 const ownershipLabels = { owned: '自有', registrar: '注册商', none: '未持有' }
 const historyLabels = { clean: '干净', unchecked: '未检查', spam_risk: '垃圾风险', penalty: '被处罚' }
@@ -29,12 +19,12 @@ export default function Domains() {
   const [showModal, setShowModal] = useState(false)
   const [showImport, setShowImport] = useState(false)
   const [editing, setEditing] = useState<any>(null)
-  const [domains, setDomains] = useState(mockDomains)
+  const [domains, setDomains] = useState<any[]>([])
   const [apiError, setApiError] = useState('')
 
   useEffect(() => {
     api.listDomains().then((items: APIDomain[]) => {
-      if (items.length > 0) setDomains(items.map(item => ({ ...item, registered: Boolean(item.registered), history: item.history_status, trademark: Boolean(item.trademark_risk), market: item.expected_market, brand: 0, original_use: '', notes: item.notes })))
+      setDomains(items.map(item => ({ ...item, registered: Boolean(item.registered), history: item.history_status, trademark: Boolean(item.trademark_risk), market: item.expected_market, brand: 0, original_use: '', notes: item.notes })))
     }).catch((error: Error) => setApiError(error.message))
   }, [])
 

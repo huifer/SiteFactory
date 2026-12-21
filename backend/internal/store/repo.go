@@ -435,3 +435,37 @@ func (s *Store) HasVerifiedKeywords(productID int64) (bool, int) {
 	}
 	return false, 0
 }
+
+// ListAllEvaluations returns evaluations across all projects, newest first,
+// joined with project/product/domain names for list views.
+func (s *Store) ListAllEvaluations() ([]EvaluationRow, error) {
+	rows, err := s.DB.Query(`SELECT e.id,e.project_id,e.product_id,e.domain_id,e.rules_version,e.product_score,e.domain_score,e.site_score,e.final_score,e.verdict,e.created_at,
+		p.name,p.status FROM evaluations e
+		JOIN projects p ON p.id=e.project_id
+		ORDER BY e.id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []EvaluationRow
+	for rows.Next() {
+		var r EvaluationRow
+		if err := rows.Scan(&r.ID, &r.ProjectID, &r.ProductID, &r.DomainID, &r.RulesVersion, &r.ProductScore, &r.DomainScore, &r.SiteScore, &r.FinalScore, &r.Verdict, &r.CreatedAt, &r.ProjectName, &r.ProjectStatus); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// GetEvaluationDetail returns one evaluation with its full detail JSON.
+func (s *Store) GetEvaluationDetail(id int64) (*Evaluation, error) {
+	var e Evaluation
+	err := s.DB.QueryRow(`SELECT id,project_id,product_id,domain_id,rules_version,product_score,domain_score,site_score,final_score,detail,verdict,created_at
+		FROM evaluations WHERE id=?`, id).Scan(
+		&e.ID, &e.ProjectID, &e.ProductID, &e.DomainID, &e.RulesVersion, &e.ProductScore, &e.DomainScore, &e.SiteScore, &e.FinalScore, &e.Detail, &e.Verdict, &e.CreatedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return &e, err
+}

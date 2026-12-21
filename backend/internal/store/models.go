@@ -136,3 +136,20 @@ type ExecutionLog struct {
 	Message   string `json:"message"`
 	CreatedAt string `json:"created_at"`
 }
+
+// EvaluationRow is an evaluation joined with its project for list views.
+type EvaluationRow struct {
+	ID            int64   `json:"id"`
+	ProjectID     int64   `json:"project_id"`
+	ProductID     int64   `json:"product_id"`
+	DomainID      int64   `json:"domain_id"`
+	RulesVersion  string  `json:"rules_version"`
+	ProductScore  float64 `json:"product_score"`
+	DomainScore   float64 `json:"domain_score"`
+	SiteScore     float64 `json:"site_score"`
+	FinalScore    float64 `json:"final_score"`
+	Verdict       string  `json:"verdict"`
+	CreatedAt     string  `json:"created_at"`
+	ProjectName   string  `json:"project_name"`
+	ProjectStatus string  `json:"project_status"`
+}

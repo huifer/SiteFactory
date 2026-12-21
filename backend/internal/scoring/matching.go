@@ -1,6 +1,8 @@
 package scoring
 
 import (
+	"sort"
+
 	"sitefactory/internal/rules"
 )
 
@@ -38,14 +40,13 @@ func MatchMatrix(products []ProductMini, domains []DomainMini, productScores map
 			})
 		}
 	}
-	// 降序
-	for i := 0; i < len(out)-1; i++ {
-		for j := i + 1; j < len(out); j++ {
-			if out[i].MatchScore < out[j].MatchScore {
-				out[i], out[j] = out[j], out[i]
-			}
+	// Stable descending sort by match score, then domain for determinism.
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].MatchScore != out[j].MatchScore {
+			return out[i].MatchScore > out[j].MatchScore
 		}
-	}
+		return out[i].Domain < out[j].Domain
+	})
 	return out
 }
 

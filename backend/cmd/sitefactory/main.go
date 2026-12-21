@@ -137,6 +137,8 @@ func runCommand(cfg config.Config, set *rules.Set, st *store.Store, args []strin
 		return runImportDomains(st, args[1:])
 	case "keywords":
 		return runKeywords(st, args[1:])
+	case "match":
+		return runMatch(set, st, args[1:])
 	case "provider-status":
 		registry := providers.NewRegistry(providers.NewRDAP(cfg.Providers.RDAP, 30*time.Second), providers.NewWayback(cfg.Providers.Wayback, 30*time.Second), providers.NewGSC(cfg.Providers.GSC, 30*time.Second), providers.NewBing(cfg.Providers.Bing, 30*time.Second), providers.NewGoogleAds(cfg.Providers.GoogleAds), providers.NewAmazon(cfg.Providers.Amazon), providers.CSVProvider{})
 		return printJSON(registry.Statuses())
@@ -167,6 +169,7 @@ the dependency-aware Pi task DAG. With SITEFACTORY_PI_ENABLED=true the API
 server promotes ready tasks automatically until QA and release phases complete.
   sitefactory [global flags] import-domains --file FILE
   sitefactory [global flags] keywords --product ID [--set '[{keyword,volume,cpc,kd,source,confidence}]']
+  sitefactory [global flags] match
   sitefactory [global flags] provider-status
   sitefactory [global flags] backup --out FILE
   sitefactory [global flags] openapi
@@ -645,4 +648,29 @@ func runKeywords(st *store.Store, args []string) error {
 		return err
 	}
 	return printJSON(map[string]any{"product_id": pid, "stored": len(keywords)})
+}
+
+// runMatch computes the product × domain matching matrix from stored records.
+// Domain scores use deterministic derivations only; judgment metrics come from
+// stored domain evidence when present.
+func runMatch(set *rules.Set, st *store.Store, args []string) error {
+	products, err := st.ListProducts()
+	if err != nil {
+		return err
+	}
+	domains, err := st.ListDomains()
+	if err != nil {
+		return err
+	}
+	productMinis := make([]scoring.ProductMini, 0, len(products))
+	for _, p := range products {
+		productMinis = append(productMinis, scoring.ProductMini{ID: p.ID, Name: p.Name})
+	}
+	domainMinis := make([]scoring.DomainMini, 0, len(domains))
+	for _, d := range domains {
+		domainMinis = append(domainMinis, scoring.DomainMini{ID: d.ID, Domain: d.Domain, TLD: d.TLD, ExpectedMarket: d.ExpectedMarket, HistoryStatus: d.HistoryStatus, TrademarkRisk: d.TrademarkRisk, AIAnalysis: d.AIAnalysis})
+	}
+	productScores := map[int64]float64{}
+	results := scoring.MatchMatrix(productMinis, domainMinis, productScores, set)
+	return printJSON(map[string]any{"matches": results, "count": len(results)})
 }
